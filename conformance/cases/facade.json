@@ -20,7 +20,7 @@
     {
       "id": "facade_dummy",
       "ability": "facade.turnstile",
-      "description": "Turnstile::dummy() returns the dummy token.",
+      "description": "Turnstile::dummy() through the facade.",
       "op": "dummy"
     },
     {

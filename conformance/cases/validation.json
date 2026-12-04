@@ -193,7 +193,7 @@
     {
       "id": "validation_fail_empty_error_codes",
       "ability": "rule.validate.empty-error-codes",
-      "description": "A failure verdict with an empty error-codes list.",
+      "description": "A failing verdict with an empty error-codes list.",
       "locale": "en",
       "input": {
         "present": true,
@@ -327,7 +327,7 @@
     {
       "id": "validation_input_overlong_2049",
       "ability": "rule.validate.invalid-types",
-      "description": "A token of 2049 bytes.",
+      "description": "A token of 2049 bytes with a passing verdict.",
       "locale": "en",
       "input": {
         "present": true,
@@ -343,7 +343,7 @@
     {
       "id": "validation_input_max_2048",
       "ability": "rule.validate.invalid-types",
-      "description": "A token of 2048 bytes.",
+      "description": "A token of 2048 bytes with a passing verdict.",
       "locale": "en",
       "input": {
         "present": true,

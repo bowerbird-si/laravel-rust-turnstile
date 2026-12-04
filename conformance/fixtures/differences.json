@@ -12,29 +12,39 @@
       "ports": "Use the client's configured or injected secret key."
     },
     {
+      "ability": "config.secret",
+      "php": "With no secret configured, resolving the client through the container throws a TypeError.",
+      "ports": "Fail closed locally with missing-input-secret and no network call."
+    },
+    {
       "ability": "client.siteverify.malformed-body",
-      "php": "Only the success flag and the error-codes list of a 2xx body are read, and loosely.",
+      "php": "Only success and error-codes are read from the body, loosely: the key must be spelled success, other shapes are cast.",
       "ports": "Fail closed with internal-error unless the reply is an HTTP 200 JSON object with exactly one boolean success key and an array of string error-codes, within 64 KiB."
     },
     {
       "ability": "client.siteverify.fail-closed",
-      "php": "A 2xx reply is accepted on any status, redirects are followed, and the reply is parsed only with a JSON Content-Type.",
-      "ports": "Require HTTP 200, never follow redirects, and fail closed with internal-error otherwise."
+      "php": "Redirects are followed, up to five hops and as a GET, and the reply at the end of the chain is trusted.",
+      "ports": "Never follow redirects; fail closed with internal-error."
     },
     {
       "ability": "client.siteverify.retry",
-      "php": "Uses Http::retry(3, 100): three attempts on any non-2xx reply or transport error, with the HTTP client's default timeouts.",
-      "ports": "Make three attempts within connect, per-attempt and total deadlines, retrying only transport errors and HTTP 408, 429 and 5xx, and reuse one UUID idempotency_key across retries."
+      "php": "Http::retry(3, 100): three attempts on any non-200 reply or transport error, with the HTTP client's default timeouts.",
+      "ports": "Three attempts within connect, per-attempt and total deadlines, retrying only transport errors and HTTP 408, 429 and 5xx, with one UUID idempotency_key shared by the retries."
     },
     {
-      "ability": "config.secret",
-      "php": "With no secret configured, resolving the client throws a TypeError.",
-      "ports": "Fail closed locally with missing-input-secret and no network call."
+      "ability": "client.siteverify.request-format",
+      "php": "Any string is forwarded as the response field, including control characters and multibyte bytes.",
+      "ports": "Reject tokens outside printable ASCII or over 2048 bytes locally with invalid-input-response and no network call."
     },
     {
       "ability": "testing.fake.transitions",
       "php": "FakeClient::expired() sets a flag that pass() and fail() do not clear.",
       "ports": "Use one state, so pass(), fail() and expired() each replace the previous one."
+    },
+    {
+      "ability": "testing.fake.default",
+      "php": "A fresh FakeClient passes an empty token too.",
+      "ports": "Pass, but still reject an empty token before the fake is asked."
     },
     {
       "ability": "rule.validate.empty-error-codes",
@@ -49,7 +59,7 @@
     {
       "ability": "rule.validate.invalid-types",
       "php": "The value goes to siteverify(string) as is: null and arrays throw a TypeError, scalars are cast, and long strings are forwarded.",
-      "ports": "Reject null, non-string, control-character and over-2048-byte values with a validation error and no network call."
+      "ports": "Reject null, non-string, non-ASCII, control-character and over-2048-byte values with a validation error and no network call."
     },
     {
       "ability": "view.scripts.attributes",

@@ -87,12 +87,13 @@ final class GenerateTest extends TestCase
         if (! is_dir($dir)) {
             mkdir($dir, 0777, true);
         }
+        // `kit parity sync` copies only fixtures/, so each record carries its own input.
         $json = json_encode(
-            $result,
+            ['case' => $case] + $result,
             JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR
         );
         file_put_contents($dir.'/'.$case['id'].'.json', $json."\n");
-        $this->assertArrayHasKey('id', $case);
+        $this->assertSame($case['id'], json_decode($json, true, 512, JSON_THROW_ON_ERROR)['case']['id']);
     }
 
     // ---------------------------------------------------------------- client
@@ -147,6 +148,21 @@ final class GenerateTest extends TestCase
                 'client_constructor' => array_map(
                     fn ($parameter) => ['name' => $parameter->getName(), 'type' => $shape($parameter->getType())],
                     $client->getConstructor()->getParameters()
+                ),
+            ];
+        }
+
+        if ($case['id'] === 'response_construct_public_fields') {
+            $response = new SiteverifyResponse(false, ['bad-request', 'internal-error']);
+
+            return [
+                'class' => $response::class,
+                'success' => $response->success,
+                'error_codes' => $response->errorCodes,
+                'to_array' => $response->toArray(),
+                'properties' => array_map(
+                    fn ($property) => ['name' => $property->getName(), 'public' => $property->isPublic(), 'readonly' => $property->isReadOnly()],
+                    (new \ReflectionClass($response))->getProperties()
                 ),
             ];
         }
@@ -213,7 +229,7 @@ final class GenerateTest extends TestCase
     private function runFacade(array $case): array
     {
         // Without a configured secret, resolving the client through the container throws a TypeError.
-        config(['services.turnstile.secret' => $case['config_secret'] ?? null]);
+        config(['services.turnstile.secret' => array_key_exists('config_secret', $case) ? $case['config_secret'] : self::TEST_SECRET]);
 
         try {
             if (($case['op'] ?? null) === 'dummy') {

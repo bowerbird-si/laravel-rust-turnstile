@@ -72,7 +72,7 @@
     {
       "id": "siteverify_failure_empty_error_codes",
       "ability": "client.siteverify.failure",
-      "description": "HTTP 200 with success false and empty error-codes array.",
+      "description": "HTTP 200 with success false and an empty error-codes list.",
       "config_secret": "2x0000000000000000000000000000000AA",
       "constructor_secret": "2x0000000000000000000000000000000AA",
       "token": "bad-token",
@@ -89,7 +89,7 @@
     {
       "id": "siteverify_failure_missing_error_codes",
       "ability": "client.siteverify.failure",
-      "description": "HTTP 200 with success false and omitted error-codes key.",
+      "description": "HTTP 200 with success false and no error-codes key.",
       "config_secret": "2x0000000000000000000000000000000AA",
       "constructor_secret": "2x0000000000000000000000000000000AA",
       "token": "bad-token",
@@ -206,7 +206,7 @@
     {
       "id": "siteverify_scalar_error_codes",
       "ability": "client.siteverify.malformed-body",
-      "description": "HTTP 200 with scalar string error-codes (PHP casts to array).",
+      "description": "HTTP 200 with success false and a string as error-codes.",
       "config_secret": "1x0000000000000000000000000000000AA",
       "constructor_secret": "1x0000000000000000000000000000000AA",
       "token": "tok",
@@ -223,7 +223,7 @@
     {
       "id": "siteverify_object_error_codes",
       "ability": "client.siteverify.malformed-body",
-      "description": "HTTP 200 with JSON object error-codes (PHP casts to array).",
+      "description": "HTTP 200 with success false and a JSON object as error-codes.",
       "config_secret": "1x0000000000000000000000000000000AA",
       "constructor_secret": "1x0000000000000000000000000000000AA",
       "token": "tok",
@@ -240,7 +240,7 @@
     {
       "id": "siteverify_http_201",
       "ability": "client.siteverify.fail-closed",
-      "description": "HTTP 201 Created with a success body.",
+      "description": "HTTP 201 Created with a JSON success body.",
       "config_secret": "1x0000000000000000000000000000000AA",
       "constructor_secret": "1x0000000000000000000000000000000AA",
       "token": "tok",
@@ -257,7 +257,7 @@
     {
       "id": "siteverify_http_302",
       "ability": "client.siteverify.fail-closed",
-      "description": "An HTTP 302 redirect with a Location header.",
+      "description": "An HTTP 302 redirect whose Location is on another origin, with nothing after it.",
       "config_secret": "1x0000000000000000000000000000000AA",
       "constructor_secret": "1x0000000000000000000000000000000AA",
       "token": "tok",
@@ -274,7 +274,7 @@
     {
       "id": "siteverify_http_400",
       "ability": "client.siteverify.retry",
-      "description": "HTTP 400 on every attempt.",
+      "description": "HTTP 400 with a JSON body on every attempt.",
       "config_secret": "1x0000000000000000000000000000000AA",
       "constructor_secret": "1x0000000000000000000000000000000AA",
       "token": "tok",
@@ -437,7 +437,7 @@
     {
       "id": "siteverify_missing_config_secret",
       "ability": "config.secret",
-      "description": "No configured secret.",
+      "description": "No configured secret, with an empty constructor argument.",
       "config_secret": null,
       "constructor_secret": "",
       "token": "tok",
@@ -479,7 +479,7 @@
     {
       "id": "siteverify_contradictory_success_with_codes",
       "ability": "client.siteverify.malformed-body",
-      "description": "HTTP 200 with success true plus a non-empty error-codes list (undocumented shape).",
+      "description": "HTTP 200 with success true and a non-empty error-codes list.",
       "config_secret": "1x0000000000000000000000000000000AA",
       "constructor_secret": "1x0000000000000000000000000000000AA",
       "token": "tok",
@@ -513,7 +513,7 @@
     {
       "id": "siteverify_duplicate_success_keys_last_false",
       "ability": "client.siteverify.malformed-body",
-      "description": "HTTP 200 with an escaped duplicate key (\\u0073uccess) whose last value wins in PHP.",
+      "description": "HTTP 200 with an escaped duplicate success key whose last value is false.",
       "config_secret": "1x0000000000000000000000000000000AA",
       "constructor_secret": "1x0000000000000000000000000000000AA",
       "token": "tok",
@@ -618,7 +618,7 @@
     {
       "id": "siteverify_oversized_body",
       "ability": "client.siteverify.malformed-body",
-      "description": "HTTP 200 with a JSON body over 64 KiB.",
+      "description": "HTTP 200 with a JSON success body over 64 KiB.",
       "config_secret": "1x0000000000000000000000000000000AA",
       "constructor_secret": "1x0000000000000000000000000000000AA",
       "token": "tok",
@@ -679,7 +679,7 @@
     {
       "id": "siteverify_unicode_token",
       "ability": "client.siteverify.request-format",
-      "description": "A multibyte UTF-8 token is forwarded URL-encoded.",
+      "description": "A token with multibyte UTF-8 characters.",
       "config_secret": "1x0000000000000000000000000000000AA",
       "constructor_secret": "1x0000000000000000000000000000000AA",
       "token": "tøkén-éè",
@@ -696,7 +696,7 @@
     {
       "id": "siteverify_empty_token",
       "ability": "client.siteverify.request-format",
-      "description": "An empty token is still sent as the response field.",
+      "description": "An empty token.",
       "config_secret": "1x0000000000000000000000000000000AA",
       "constructor_secret": "1x0000000000000000000000000000000AA",
       "token": "",
@@ -713,7 +713,7 @@
     {
       "id": "siteverify_control_char_token",
       "ability": "client.siteverify.request-format",
-      "description": "A token with control characters is forwarded URL-encoded.",
+      "description": "A token with ASCII control characters.",
       "config_secret": "1x0000000000000000000000000000000AA",
       "constructor_secret": "1x0000000000000000000000000000000AA",
       "token": "a\tb\nc\r\u0000d\u000be",

@@ -24,7 +24,7 @@
     {
       "id": "response_construct_public_fields",
       "ability": "response.construct",
-      "description": "SiteverifyResponse exposes public readonly success and errorCodes."
+      "description": "SiteverifyResponse::__construct(bool $success, array $errorCodes) exposes public readonly success and errorCodes."
     },
     {
       "id": "response_success_factory",
