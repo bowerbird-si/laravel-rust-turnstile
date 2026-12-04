@@ -1,0 +1,13 @@
+{
+    "name": "bowerbird-si/laravel-rust-turnstile-conformance",
+    "description": "The PHP oracle for laravel-rust-turnstile's conformance fixtures.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "ryangjchandler/laravel-cloudflare-turnstile": "v3.0.4"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

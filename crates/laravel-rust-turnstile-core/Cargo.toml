@@ -1,0 +1,20 @@
+[package]
+name = "laravel-rust-turnstile-core"
+description = "Rust port of ryangjchandler/laravel-cloudflare-turnstile: framework-free core types, strict siteverify parser, translations and safe HTML helpers. Community package, not affiliated with Laravel."
+documentation = "https://docs.rs/laravel-rust-turnstile-core"
+readme = "README.md"
+keywords = ["laravel", "turnstile", "cloudflare", "captcha", "ryangjchandler"]
+categories = ["web-programming", "authentication"]
+include = ["src/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
