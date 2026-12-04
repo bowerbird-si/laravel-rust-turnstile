@@ -93,7 +93,7 @@
         {
             "id": "fake_expired_then_pass",
             "ability": "testing.fake.transitions",
-            "description": "PHP FakeClient::expired()->pass() stays expired; the ports switch to passing.",
+            "description": "FakeClient::expired()->pass().",
             "class": "RyanChandler\\LaravelCloudflareTurnstile\\Testing\\FakeClient",
             "steps": [
                 {
@@ -112,7 +112,7 @@
         {
             "id": "fake_expired_then_fail",
             "ability": "testing.fake.transitions",
-            "description": "PHP FakeClient::expired()->fail() stays expired; the ports switch to invalid-input-response.",
+            "description": "FakeClient::expired()->fail().",
             "class": "RyanChandler\\LaravelCloudflareTurnstile\\Testing\\FakeClient",
             "steps": [
                 {

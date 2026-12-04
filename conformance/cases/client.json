@@ -46,7 +46,10 @@
       "description": "SiteverifyResponse::failure([...]) keeps the codes in order and toArray() returns both keys.",
       "op": "response",
       "factory": "failure",
-      "error_codes": ["bad-request", "internal-error"]
+      "error_codes": [
+        "bad-request",
+        "internal-error"
+      ]
     },
     {
       "id": "response_failure_as_arrayable",
@@ -54,7 +57,9 @@
       "description": "SiteverifyResponse implements Arrayable; toArray() has exactly the keys success and error-codes.",
       "op": "response",
       "factory": "failure",
-      "error_codes": ["invalid-input-response"]
+      "error_codes": [
+        "invalid-input-response"
+      ]
     }
   ]
 }

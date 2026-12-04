@@ -81,7 +81,7 @@
         {
             "id": "facade_dummy_without_secret",
             "ability": "config.secret",
-            "description": "With no services.turnstile.secret, resolving the client through the facade throws a TypeError.",
+            "description": "Turnstile::dummy() with no services.turnstile.secret configured.",
             "kind": "exception",
             "class": "TypeError",
             "message": "RyanChandler\\LaravelCloudflareTurnstile\\Client::__construct(): Argument #1 ($secret) must be of type string, null given"

@@ -193,7 +193,7 @@
     {
       "id": "validation_fail_empty_error_codes",
       "ability": "rule.validate.empty-error-codes",
-      "description": "PHP passes when success is false and error-codes is empty; ports fail closed.",
+      "description": "A failure verdict with an empty error-codes list.",
       "locale": "en",
       "input": {
         "present": true,
@@ -208,7 +208,7 @@
     {
       "id": "validation_input_missing",
       "ability": "rule.validate.missing-blank",
-      "description": "Missing field skips non-implicit PHP rule; ports fail closed.",
+      "description": "A missing token field without required.",
       "locale": "en",
       "input": {
         "present": false
@@ -223,7 +223,7 @@
     {
       "id": "validation_input_blank",
       "ability": "rule.validate.missing-blank",
-      "description": "Empty string skips non-implicit PHP rule; ports fail closed.",
+      "description": "An empty string without required.",
       "locale": "en",
       "input": {
         "present": true,
@@ -240,7 +240,7 @@
     {
       "id": "validation_input_whitespace",
       "ability": "rule.validate.missing-blank",
-      "description": "Whitespace-only string skips non-implicit PHP rule; ports fail closed.",
+      "description": "A whitespace-only string without required.",
       "locale": "en",
       "input": {
         "present": true,
@@ -257,7 +257,7 @@
     {
       "id": "validation_input_null",
       "ability": "rule.validate.invalid-types",
-      "description": "Null value throws TypeError in PHP; ports reject cleanly.",
+      "description": "A null value for the token field.",
       "locale": "en",
       "input": {
         "present": true,
@@ -274,7 +274,7 @@
     {
       "id": "validation_input_array",
       "ability": "rule.validate.invalid-types",
-      "description": "Array value throws TypeError in PHP; ports reject cleanly.",
+      "description": "An array value for the token field.",
       "locale": "en",
       "input": {
         "present": true,
@@ -293,7 +293,7 @@
     {
       "id": "validation_input_int",
       "ability": "rule.validate.invalid-types",
-      "description": "Integer value is coerced to string in PHP; ports reject non-strings locally.",
+      "description": "An integer value for the token field.",
       "locale": "en",
       "input": {
         "present": true,
@@ -310,7 +310,7 @@
     {
       "id": "validation_input_bool",
       "ability": "rule.validate.invalid-types",
-      "description": "Boolean value is coerced to string in PHP; ports reject non-strings locally.",
+      "description": "A boolean value for the token field.",
       "locale": "en",
       "input": {
         "present": true,
@@ -327,7 +327,7 @@
     {
       "id": "validation_input_overlong_2049",
       "ability": "rule.validate.invalid-types",
-      "description": "A 2049-byte token is forwarded to siteverify in PHP; the ports reject it locally above 2048 bytes.",
+      "description": "A token of 2049 bytes.",
       "locale": "en",
       "input": {
         "present": true,
@@ -343,7 +343,7 @@
     {
       "id": "validation_input_max_2048",
       "ability": "rule.validate.invalid-types",
-      "description": "A 2048-byte token is forwarded to siteverify in PHP; the ports accept it as a valid length.",
+      "description": "A token of 2048 bytes.",
       "locale": "en",
       "input": {
         "present": true,

@@ -110,7 +110,7 @@
         {
             "id": "view_scripts_duplicate_src",
             "ability": "view.scripts.attributes",
-            "description": "A caller-supplied src is printed next to the package's own src.",
+            "description": "A caller-supplied src attribute.",
             "kind": "html",
             "html": "<script src=\"https://challenges.cloudflare.com/turnstile/v0/api.js\" async defer src=\"https://evil.example/api.js\"></script>\n",
             "elements": [
@@ -147,7 +147,7 @@
         {
             "id": "view_scripts_event_handler",
             "ability": "view.scripts.attributes",
-            "description": "An event handler attribute is printed on the script tag.",
+            "description": "A caller-supplied onload attribute.",
             "kind": "html",
             "html": "<script src=\"https://challenges.cloudflare.com/turnstile/v0/api.js\" async defer onload=\"alert(1)\"></script>\n",
             "elements": [
@@ -979,7 +979,7 @@
         {
             "id": "view_widget_wire_model_escaping",
             "ability": "view.widget.livewire",
-            "description": "The model name is interpolated into JavaScript without escaping.",
+            "description": "A model name with quotes and parentheses.",
             "kind": "html",
             "html": "<div\n    data-sitekey=\"1x00000000000000000000AA\"\n            wire:ignore\n        data-callback=\"wCallback\"\n        data-expired-callback=\"wExpiredCallback\"\n        data-timeout-callback=\"wExpiredCallback\"\n        class=\"cf-turnstile\"\n    ></div>\n\n    <script >\n        document.addEventListener('livewire:initialized', () => {\n            window.wCallback = function (token) {\n                @this.set(\"a&amp;quot;); alert(1); //\", token);\n            }\n\n            window.wExpiredCallback = function () {\n                window.turnstile.reset();\n            }\n\n            @this.watch(\"a&amp;quot;); alert(1); //\", (value, old) => {\n                // If there was a value, and now there isn't, reset the Turnstile.\n                if (!!old && !value) {\n                    window.turnstile.reset();\n                }\n            })\n        });\n    </script>\n",
             "elements": [
@@ -1130,7 +1130,7 @@
         {
             "id": "view_widget_event_handler",
             "ability": "view.widget.attributes",
-            "description": "An event handler attribute is printed on the div.",
+            "description": "A caller-supplied onclick attribute.",
             "kind": "html",
             "html": "<div\n    data-sitekey=\"1x00000000000000000000AA\"\n            class=\"cf-turnstile\" onclick=\"alert(1)\"\n    ></div>\n\n",
             "elements": [
@@ -1163,7 +1163,7 @@
         {
             "id": "view_widget_overrides_sitekey",
             "ability": "view.widget.attributes",
-            "description": "A caller-supplied data-sitekey is printed twice.",
+            "description": "A caller-supplied data-sitekey next to the configured one.",
             "kind": "html",
             "html": "<div\n    data-sitekey=\"1x00000000000000000000AA\"\n            class=\"cf-turnstile\" data-sitekey=\"2x00000000000000000000AB\"\n    ></div>\n\n",
             "elements": [

@@ -29,7 +29,7 @@
     {
       "id": "view_scripts_duplicate_src",
       "ability": "view.scripts.attributes",
-      "description": "A caller-supplied src is printed next to the package's own src.",
+      "description": "A caller-supplied src attribute.",
       "component": "scripts",
       "props": {
         "src": "https://evil.example/api.js"
@@ -38,7 +38,7 @@
     {
       "id": "view_scripts_event_handler",
       "ability": "view.scripts.attributes",
-      "description": "An event handler attribute is printed on the script tag.",
+      "description": "A caller-supplied onload attribute.",
       "component": "scripts",
       "props": {
         "onload": "alert(1)"
@@ -293,7 +293,7 @@
     {
       "id": "view_widget_wire_model_escaping",
       "ability": "view.widget.livewire",
-      "description": "The model name is interpolated into JavaScript without escaping.",
+      "description": "A model name with quotes and parentheses.",
       "component": "widget",
       "props": {
         "id": "w",
@@ -335,7 +335,7 @@
     {
       "id": "view_widget_event_handler",
       "ability": "view.widget.attributes",
-      "description": "An event handler attribute is printed on the div.",
+      "description": "A caller-supplied onclick attribute.",
       "component": "widget",
       "props": {
         "onclick": "alert(1)"
@@ -345,7 +345,7 @@
     {
       "id": "view_widget_overrides_sitekey",
       "ability": "view.widget.attributes",
-      "description": "A caller-supplied data-sitekey is printed twice.",
+      "description": "A caller-supplied data-sitekey next to the configured one.",
       "component": "widget",
       "props": {
         "data-sitekey": "2x00000000000000000000AB"
