@@ -2,7 +2,7 @@
 
 TODO: one sentence on what laravel-rust-turnstile does.
 
-This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/f0f321d6addb73341cb021969ab9d24c88435f44/STANDARDS.md)
+This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/3e3956636bc0d3659861a4d27f6e5a209a2f8e06/STANDARDS.md)
 at the kit commit pinned in `kit.toml`. The skills in `.agents/skills/` teach the workflows; read the
 matching one before you start:
 

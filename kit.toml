@@ -2,8 +2,8 @@
 # `kit upgrade` updates [kit]; the rest is yours. Reference: the kit's README.
 
 [kit]
-version = "0.2.3"
-commit = "f0f321d6addb73341cb021969ab9d24c88435f44"
+version = "0.2.4"
+commit = "3e3956636bc0d3659861a4d27f6e5a209a2f8e06"
 
 [package]
 name = "laravel-rust-turnstile"
