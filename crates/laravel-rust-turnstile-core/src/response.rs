@@ -1,0 +1,712 @@
+//! Reading Cloudflare's reply, and checking it against what the application expects.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use serde_json::Value;
+
+use crate::{Error, ErrorCode, MAX_RESPONSE_BYTES, Messages};
+use serde::Deserializer;
+
+/// Cloudflare's answer to a `siteverify` request.
+///
+/// PHP: `Responses\SiteverifyResponse`, which keeps `success` and `error-codes`. This type also
+/// keeps the fields Cloudflare sends with a success (`hostname`, `action`, `cdata`, `challenge_ts`,
+/// `metadata`), so an application can check that the token is the one it expects.
+///
+/// The only way in from the wire is [`parse`](Self::parse), which is strict, so a reply that does not
+/// look like a `siteverify` reply cannot become a success.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use = "a siteverify response says whether the token passed: check it"]
+pub struct SiteverifyResponse {
+    success: bool,
+    error_codes: Vec<ErrorCode>,
+    hostname: Option<String>,
+    action: Option<String>,
+    cdata: Option<String>,
+    challenge_ts: Option<String>,
+    metadata: Option<Value>,
+}
+
+impl SiteverifyResponse {
+    /// A passing response, as Cloudflare sends it. PHP: `SiteverifyResponse::success()`.
+    pub fn success() -> Self {
+        Self {
+            success: true,
+            error_codes: Vec::new(),
+            hostname: None,
+            action: None,
+            cdata: None,
+            challenge_ts: None,
+            metadata: None,
+        }
+    }
+
+    /// A failing response with these codes, in this order. PHP: `SiteverifyResponse::failure($codes)`.
+    pub fn failure<I, C>(error_codes: I) -> Self
+    where
+        I: IntoIterator<Item = C>,
+        C: Into<ErrorCode>,
+    {
+        Self {
+            success: false,
+            error_codes: error_codes.into_iter().map(Into::into).collect(),
+            ..Self::success()
+        }
+    }
+
+    /// The failure this crate uses when it could not get an answer: `internal-error`.
+    ///
+    /// PHP: what `Client::siteverify()` returns after a connection error or a non-200 reply.
+    pub fn internal_error() -> Self {
+        Self::failure([ErrorCode::InternalError])
+    }
+
+    /// Reads a `siteverify` reply from the wire.
+    ///
+    /// A reply is read only when all of this holds:
+    ///
+    /// - the status is `200`;
+    /// - the body is at most [`MAX_RESPONSE_BYTES`] bytes of UTF-8;
+    /// - it is one JSON object with nothing after it, and no key appears twice;
+    /// - `success` is present and is a boolean, and it is not `true` next to a non-empty
+    ///   `error-codes`;
+    /// - `error-codes`, when present, is an array of strings;
+    /// - `hostname`, `action`, `cdata` and `challenge_ts`, when present, are strings or `null`, and
+    ///   `metadata` is an object or `null`.
+    ///
+    /// Any other key is ignored, so a field Cloudflare adds later does not break verification.
+    ///
+    /// Anything else is an error, and the caller fails closed. In particular, a reply that does not
+    /// parse is never a success.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ResponseStatus`], [`Error::ResponseTooLarge`] or [`Error::MalformedResponse`].
+    pub fn parse(status: u16, body: &[u8]) -> Result<Self, Error> {
+        if status != 200 {
+            return Err(Error::ResponseStatus(status));
+        }
+        if body.len() > MAX_RESPONSE_BYTES {
+            return Err(Error::ResponseTooLarge);
+        }
+        let text = std::str::from_utf8(body).map_err(|_| Error::MalformedResponse)?;
+        let mut de = serde_json::Deserializer::from_str(text);
+        let response = de
+            .deserialize_map(ResponseVisitor)
+            .map_err(|_| Error::MalformedResponse)?;
+        // One object, and nothing after it.
+        de.end().map_err(|_| Error::MalformedResponse)?;
+        // A passing reply has no codes: "success": true next to error codes is not a shape
+        // Cloudflare sends, so it is not read as a pass.
+        if response.success && !response.error_codes.is_empty() {
+            return Err(Error::MalformedResponse);
+        }
+        Ok(response)
+    }
+
+    /// Whether the token passed.
+    #[must_use]
+    pub fn is_success(&self) -> bool {
+        self.success
+    }
+
+    /// The codes Cloudflare sent, in their order.
+    #[must_use]
+    pub fn error_codes(&self) -> &[ErrorCode] {
+        &self.error_codes
+    }
+
+    /// The hostname the challenge was solved on.
+    #[must_use]
+    pub fn hostname(&self) -> Option<&str> {
+        self.hostname.as_deref()
+    }
+
+    /// The widget's `data-action`, when the application set one.
+    #[must_use]
+    pub fn action(&self) -> Option<&str> {
+        self.action.as_deref()
+    }
+
+    /// The widget's `data-cdata`, when the application set one.
+    #[must_use]
+    pub fn cdata(&self) -> Option<&str> {
+        self.cdata.as_deref()
+    }
+
+    /// When the challenge was solved, as an ISO 8601 timestamp.
+    #[must_use]
+    pub fn challenge_ts(&self) -> Option<&str> {
+        self.challenge_ts.as_deref()
+    }
+
+    /// Cloudflare's `metadata` object, when it sent one.
+    #[must_use]
+    pub fn metadata(&self) -> Option<&Value> {
+        self.metadata.as_ref()
+    }
+
+    /// Checks a successful response against `expect`.
+    ///
+    /// A response that did not pass is rejected whatever its codes say, so a failure with no codes
+    /// cannot slip through as a success.
+    ///
+    /// # Errors
+    ///
+    /// [`Rejection::Failed`] when the token did not pass, and the other variants when a claim the
+    /// application expects is missing or different.
+    pub fn check(&self, expect: &Expectations) -> Result<&Self, Rejection> {
+        if !self.success {
+            return Err(Rejection::Failed(self.error_codes.clone()));
+        }
+        expect.check(self)?;
+        Ok(self)
+    }
+}
+
+impl serde::Serialize for SiteverifyResponse {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut state = serializer.serialize_struct("SiteverifyResponse", 2)?;
+        serde::ser::SerializeStruct::serialize_field(&mut state, "success", &self.success)?;
+        serde::ser::SerializeStruct::serialize_field(&mut state, "error-codes", &self.error_codes)?;
+        serde::ser::SerializeStruct::end(state)
+    }
+}
+
+/// Reads the reply's object key by key.
+///
+/// The map is walked by hand, instead of derived, for two checks `serde_json` does not make: a key
+/// that appears twice is an error rather than a silent override, and `success` has to be a boolean.
+struct ResponseVisitor;
+
+impl<'de> serde::de::Visitor<'de> for ResponseVisitor {
+    type Value = SiteverifyResponse;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a siteverify response object")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut seen = BTreeSet::new();
+        let mut success = None;
+        let mut error_codes = None;
+        let mut hostname = None;
+        let mut action = None;
+        let mut cdata = None;
+        let mut challenge_ts = None;
+        let mut metadata = None;
+
+        while let Some(key) = map.next_key::<String>()? {
+            if !seen.insert(key.clone()) {
+                return Err(serde::de::Error::custom(format_args!(
+                    "the key `{key}` appears twice"
+                )));
+            }
+            let value: Value = map.next_value()?;
+            match key.as_str() {
+                "success" => success = Some(value),
+                "error-codes" => error_codes = Some(value),
+                "hostname" => hostname = Some(value),
+                "action" => action = Some(value),
+                "cdata" => cdata = Some(value),
+                "challenge_ts" => challenge_ts = Some(value),
+                "metadata" => metadata = Some(value),
+                // A key this crate does not know. Cloudflare may add one; it cannot change the
+                // verdict, which comes from success alone.
+                _ => {}
+            }
+        }
+
+        let success = match success {
+            Some(Value::Bool(success)) => success,
+            Some(_) => return Err(serde::de::Error::custom("`success` is not a boolean")),
+            None => return Err(serde::de::Error::missing_field("success")),
+        };
+        let error_codes = match error_codes {
+            None => Vec::new(),
+            Some(Value::Array(codes)) => codes
+                .into_iter()
+                .map(|code| match code {
+                    Value::String(code) => Ok(ErrorCode::from(code)),
+                    _ => Err(serde::de::Error::custom(
+                        "`error-codes` has an entry that is not a string",
+                    )),
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            Some(_) => return Err(serde::de::Error::custom("`error-codes` is not an array")),
+        };
+        let hostname = optional_string(hostname, "hostname")?;
+        let action = optional_string(action, "action")?;
+        let cdata = optional_string(cdata, "cdata")?;
+        let challenge_ts = optional_string(challenge_ts, "challenge_ts")?;
+        let metadata = match metadata {
+            None | Some(Value::Null) => None,
+            Some(value @ Value::Object(_)) => Some(value),
+            Some(_) => return Err(serde::de::Error::custom("`metadata` is not an object")),
+        };
+
+        Ok(SiteverifyResponse {
+            success,
+            error_codes,
+            hostname,
+            action,
+            cdata,
+            challenge_ts,
+            metadata,
+        })
+    }
+}
+
+fn optional_string<E: serde::de::Error>(value: Option<Value>, field: &str) -> Result<Option<String>, E> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value)),
+        Some(_) => Err(E::custom(format_args!("`{field}` is not a string"))),
+    }
+}
+
+/// What a token has to show besides passing: its `hostname`, `action` and `cdata`.
+///
+/// Each is optional. When one is set, the response has to carry the same value, or it is rejected.
+/// Checking these makes a token minted for another page or another site useless here.
+///
+/// ```
+/// use laravel_rust_turnstile_core::Expectations;
+///
+/// let expect = Expectations::new().action("login").hostname("example.com");
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Expectations {
+    action: Option<String>,
+    hostnames: BTreeSet<String>,
+    cdata: Option<String>,
+}
+
+impl Expectations {
+    /// No expectations: any passing token is accepted.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The token's `action` must equal `action`, exactly.
+    #[must_use]
+    pub fn action(mut self, action: impl Into<String>) -> Self {
+        self.action = Some(action.into());
+        self
+    }
+
+    /// The token's `hostname` must equal `hostname`, or one added by another call.
+    ///
+    /// Hostnames compare without regard to ASCII case, as hostnames do.
+    #[must_use]
+    pub fn hostname(mut self, hostname: impl Into<String>) -> Self {
+        self.hostnames.insert(hostname.into().to_ascii_lowercase());
+        self
+    }
+
+    /// The token's `cdata` must equal `cdata`, exactly.
+    #[must_use]
+    pub fn cdata(mut self, cdata: impl Into<String>) -> Self {
+        self.cdata = Some(cdata.into());
+        self
+    }
+
+    /// Whether no expectation is set, so every passing token is accepted.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.action.is_none() && self.hostnames.is_empty() && self.cdata.is_none()
+    }
+
+    fn check(&self, response: &SiteverifyResponse) -> Result<(), Rejection> {
+        if let Some(action) = &self.action
+            && response.action.as_deref() != Some(action)
+        {
+            return Err(Rejection::Action {
+                expected: action.clone(),
+            });
+        }
+        if !self.hostnames.is_empty()
+            && !response
+                .hostname
+                .as_deref()
+                .is_some_and(|hostname| self.hostnames.contains(&hostname.to_ascii_lowercase()))
+        {
+            return Err(Rejection::Hostname);
+        }
+        if let Some(cdata) = &self.cdata
+            && response.cdata.as_deref() != Some(cdata)
+        {
+            return Err(Rejection::Cdata);
+        }
+        Ok(())
+    }
+}
+
+/// Why a response was rejected.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum Rejection {
+    /// The token did not pass. The codes are Cloudflare's, possibly empty.
+    #[error("Turnstile rejected the token")]
+    Failed(Vec<ErrorCode>),
+    /// The token's `action` is not the expected one.
+    #[error("the token's action is not the expected one")]
+    Action {
+        /// The action the application expected.
+        expected: String,
+    },
+    /// The token's `hostname` is not one of the expected ones.
+    #[error("the token's hostname is not one of the expected ones")]
+    Hostname,
+    /// The token's `cdata` is not the expected one. The value is not shown: it is often a session id.
+    #[error("the token's cdata is not the expected one")]
+    Cdata,
+}
+
+impl Rejection {
+    /// The first of Cloudflare's codes, when it sent one.
+    #[must_use]
+    pub fn error_code(&self) -> Option<&ErrorCode> {
+        match self {
+            Self::Failed(codes) => codes.first(),
+            _ => None,
+        }
+    }
+
+    /// The message for this rejection. It is the first code's message, and `unexpected` when there is
+    /// no code.
+    ///
+    /// PHP: `Rules\Turnstile::validate()` reports one message per code. A caller that can show
+    /// several messages reads them from [`error_codes`](SiteverifyResponse::error_codes) itself.
+    #[must_use]
+    pub fn message<'a>(&self, messages: &'a Messages) -> &'a str {
+        self.error_code()
+            .map_or(&messages.unexpected, |code| messages.for_code(code))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Locale, MAX_RESPONSE_BYTES, Messages};
+
+    fn ok(body: &str) -> Result<SiteverifyResponse, Error> {
+        SiteverifyResponse::parse(200, body.as_bytes())
+    }
+
+    #[test]
+    fn reads_a_pass() {
+        // siteverify_success_minimal, siteverify_success_full_metadata
+        let response = ok(r#"{"success":true,"error-codes":[]}"#).unwrap();
+        assert!(response.is_success());
+        assert_eq!(
+            serde_json::to_string(&response).unwrap(),
+            r#"{"success":true,"error-codes":[]}"#
+        );
+
+        let response = ok(
+            r#"{"success":true,"challenge_ts":"2026-12-04T12:00:00.000Z","hostname":"example.com","error-codes":[],"action":"login","cdata":"session-123","metadata":{"ephemeral_id":"x:9f78e0ed210960d7693b167e"}}"#,
+        )
+        .unwrap();
+        assert_eq!(response.hostname(), Some("example.com"));
+        assert_eq!(response.action(), Some("login"));
+        assert_eq!(response.cdata(), Some("session-123"));
+        assert_eq!(response.challenge_ts(), Some("2026-12-04T12:00:00.000Z"));
+        assert_eq!(
+            response.metadata().unwrap()["ephemeral_id"],
+            "x:9f78e0ed210960d7693b167e"
+        );
+    }
+
+    #[test]
+    fn reads_a_failure_with_codes_in_order() {
+        // siteverify_failure_invalid_response, siteverify_failure_multiple_codes
+        let response =
+            ok(r#"{"success":false,"error-codes":["missing-input-secret","bad-request"]}"#).unwrap();
+        assert_eq!(
+            response.error_codes(),
+            [ErrorCode::MissingInputSecret, ErrorCode::BadRequest]
+        );
+        assert_eq!(
+            ok(r#"{"success":false,"error-codes":["timeout-or-duplicate"]}"#)
+                .unwrap()
+                .error_codes(),
+            [ErrorCode::TimeoutOrDuplicate]
+        );
+        assert_eq!(
+            ok(r#"{"success":false,"error-codes":["custom-unknown-code"]}"#)
+                .unwrap()
+                .error_codes(),
+            [ErrorCode::Unknown("custom-unknown-code".into())]
+        );
+    }
+
+    #[test]
+    fn a_failure_without_codes_is_a_failure() {
+        // siteverify_failure_empty_error_codes, siteverify_failure_missing_error_codes
+        for body in [r#"{"success":false,"error-codes":[]}"#, r#"{"success":false}"#] {
+            let response = ok(body).unwrap();
+            assert!(!response.is_success());
+            assert!(response.error_codes().is_empty());
+        }
+    }
+
+    #[test]
+    fn anything_but_a_boolean_true_is_not_a_pass() {
+        // siteverify_strict_bool_*, siteverify_wrong_case_key
+        for body in [
+            r#"{"success":"true","error-codes":[]}"#,
+            r#"{"success":1,"error-codes":[]}"#,
+            r#"{"success":null,"error-codes":[]}"#,
+            r#"{"error-codes":[]}"#,
+            r#"{"Success":true,"error-codes":[]}"#,
+            r#"{"success":{}}"#,
+            r#"{"success":[]}"#,
+        ] {
+            assert_eq!(ok(body), Err(Error::MalformedResponse), "{body}");
+        }
+    }
+
+    #[test]
+    fn an_unreadable_reply_is_an_error() {
+        // siteverify_malformed_json, siteverify_empty_body_200, siteverify_trailing_json,
+        // siteverify_json_array_body, siteverify_invalid_utf8_body
+        for body in [
+            "not valid json",
+            "",
+            r#"{"success":true,"error-codes":[]} {"success":false}"#,
+            r#"[{"success":true}]"#,
+            r#"{"success":true,"error-codes":[]},"#,
+            r#""success""#,
+            r#"{"success":true"#,
+        ] {
+            assert_eq!(ok(body), Err(Error::MalformedResponse), "{body}");
+        }
+        assert_eq!(
+            SiteverifyResponse::parse(200, b"{\"success\":true}\xff"),
+            Err(Error::MalformedResponse)
+        );
+    }
+
+    #[test]
+    fn a_misshapen_reply_is_an_error() {
+        // siteverify_scalar_error_codes, siteverify_object_error_codes,
+        // siteverify_error_code_non_string, siteverify_non_empty_metadata_types
+        for body in [
+            r#"{"success":false,"error-codes":"bad-request"}"#,
+            r#"{"success":false,"error-codes":{"a":"bad-request"}}"#,
+            r#"{"success":false,"error-codes":[123]}"#,
+            r#"{"success":false,"error-codes":[null]}"#,
+            r#"{"success":true,"hostname":123}"#,
+            r#"{"success":true,"action":["a"]}"#,
+            r#"{"success":true,"challenge_ts":true}"#,
+            r#"{"success":true,"metadata":"text"}"#,
+        ] {
+            assert_eq!(ok(body), Err(Error::MalformedResponse), "{body}");
+        }
+    }
+
+    #[test]
+    fn success_next_to_codes_is_not_a_shape_cloudflare_sends() {
+        // siteverify_contradictory_success_with_codes
+        assert_eq!(
+            ok(r#"{"success":true,"error-codes":["bad-request"]}"#),
+            Err(Error::MalformedResponse)
+        );
+        // An empty list is the documented success shape.
+        assert!(ok(r#"{"success":true,"error-codes":[]}"#).is_ok());
+    }
+
+    #[test]
+    fn a_repeated_key_is_an_error() {
+        // siteverify_duplicate_success_keys_true, siteverify_duplicate_success_keys_last_false
+        for body in [
+            r#"{"success":true,"success":true,"error-codes":[]}"#,
+            r#"{"\u0073uccess":true,"success":false,"error-codes":[]}"#,
+            r#"{"success":true,"hostname":"a","hostname":"b"}"#,
+            r#"{"success":true,"extra":1,"extra":2}"#,
+        ] {
+            assert_eq!(ok(body), Err(Error::MalformedResponse), "{body}");
+        }
+    }
+
+    #[test]
+    fn a_key_this_crate_does_not_know_is_ignored() {
+        // Cloudflare may add a field. It cannot change the verdict, so it must not block verification.
+        let response = ok(r#"{"success":true,"error-codes":[],"a_field_added_later":{"x":1}}"#).unwrap();
+        assert!(response.is_success());
+    }
+
+    #[test]
+    fn null_optional_fields_read_as_absent() {
+        let response = ok(r#"{"success":true,"hostname":null,"action":null,"cdata":null,"challenge_ts":null,"metadata":null}"#)
+            .unwrap();
+        assert!(response.is_success());
+        assert_eq!(response.hostname(), None);
+        assert_eq!(response.metadata(), None);
+    }
+
+    #[test]
+    fn the_body_size_is_bounded() {
+        // siteverify_oversized_body
+        let padding = "x".repeat(MAX_RESPONSE_BYTES);
+        let body = format!(r#"{{"success":true,"error-codes":[],"padding":"{padding}"}}"#);
+        assert_eq!(ok(&body), Err(Error::ResponseTooLarge));
+
+        // Just under the cap, and well-formed: read.
+        let filler = "x".repeat(MAX_RESPONSE_BYTES - 64);
+        let body = format!(r#"{{"success":true,"a":"{filler}"}}"#);
+        assert!(body.len() <= MAX_RESPONSE_BYTES);
+        assert!(ok(&body).is_ok());
+    }
+
+    #[test]
+    fn only_status_200_carries_a_verdict() {
+        // siteverify_http_201, siteverify_http_400, siteverify_http_500_exhausted
+        for status in [201u16, 204, 301, 302, 400, 401, 403, 408, 429, 500, 503, 599] {
+            assert_eq!(
+                SiteverifyResponse::parse(status, br#"{"success":true}"#),
+                Err(Error::ResponseStatus(status))
+            );
+        }
+        assert!(SiteverifyResponse::parse(200, br#"{"success":true}"#).is_ok());
+    }
+
+    #[test]
+    fn a_deeply_nested_reply_does_not_overflow_the_stack() {
+        let deep = format!(
+            r#"{{"success":true,"metadata":{}{}}}{}"#,
+            "[".repeat(10_000),
+            "]".repeat(10_000),
+            ""
+        );
+        let body = deep.as_bytes();
+        let too_long = body.len() > MAX_RESPONSE_BYTES;
+        let result = SiteverifyResponse::parse(200, &body[..body.len().min(MAX_RESPONSE_BYTES + 1)]);
+        assert!(
+            matches!(
+                result,
+                Err(Error::ResponseTooLarge) | Err(Error::MalformedResponse)
+            ),
+            "too_long={too_long}: {result:?}"
+        );
+    }
+
+    #[test]
+    fn check_fails_closed_without_codes() {
+        // validation_fail_empty_error_codes
+        let response = SiteverifyResponse::failure(Vec::<ErrorCode>::new());
+        assert_eq!(
+            response.check(&Expectations::new()),
+            Err(Rejection::Failed(vec![]))
+        );
+        assert_eq!(
+            Rejection::Failed(vec![]).message(&Messages::en()),
+            Messages::en().unexpected
+        );
+    }
+
+    #[test]
+    fn check_requires_the_expected_claims() {
+        let passed =
+            ok(r#"{"success":true,"hostname":"Example.com","action":"login","cdata":"s1"}"#).unwrap();
+
+        assert!(passed.check(&Expectations::new()).is_ok());
+        assert!(
+            passed
+                .check(
+                    &Expectations::new()
+                        .hostname("example.com")
+                        .action("login")
+                        .cdata("s1")
+                )
+                .is_ok()
+        );
+        assert_eq!(
+            passed.check(&Expectations::new().action("register")),
+            Err(Rejection::Action {
+                expected: "register".into()
+            })
+        );
+        assert_eq!(
+            passed.check(&Expectations::new().hostname("other.example")),
+            Err(Rejection::Hostname)
+        );
+        assert_eq!(
+            passed.check(&Expectations::new().cdata("s2")),
+            Err(Rejection::Cdata)
+        );
+
+        // A claim that is expected but absent is a rejection, not a pass.
+        let bare = ok(r#"{"success":true}"#).unwrap();
+        assert_eq!(
+            bare.check(&Expectations::new().action("login")),
+            Err(Rejection::Action {
+                expected: "login".into()
+            })
+        );
+        assert_eq!(
+            bare.check(&Expectations::new().hostname("example.com")),
+            Err(Rejection::Hostname)
+        );
+        assert_eq!(
+            bare.check(&Expectations::new().cdata("s1")),
+            Err(Rejection::Cdata)
+        );
+    }
+
+    #[test]
+    fn the_message_is_the_first_code_s() {
+        let messages = Messages::for_locale(Locale::Ar);
+        let response =
+            ok(r#"{"success":false,"error-codes":["invalid-input-response","bad-request"]}"#).unwrap();
+        let rejection = response.check(&Expectations::new()).unwrap_err();
+        assert_eq!(
+            rejection.message(&messages),
+            "الرد المطلوب للتحقق من Captcha غير صالح أو انتهت صلاحيته."
+        );
+        assert_eq!(
+            Rejection::Failed(vec![ErrorCode::Unknown("custom-unknown-code".into())])
+                .message(&Messages::en()),
+            "An unexpected error occurred."
+        );
+        // A claim mismatch names no code, so its message is the unexpected one.
+        let mismatch = ok(r#"{"success":true,"action":"login"}"#)
+            .unwrap()
+            .check(&Expectations::new().action("register"))
+            .unwrap_err();
+        assert_eq!(mismatch.message(&Messages::en()), "An unexpected error occurred.");
+    }
+
+    #[test]
+    fn the_message_tables_are_the_php_package_s() {
+        // translations.json: every catalog entry, both locales.
+        let fixtures = include_str!("../../../conformance/fixtures/translations.json");
+        let group: serde_json::Value = serde_json::from_str(fixtures).unwrap();
+        let cases = group["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 16);
+        for case in cases {
+            let locale = case["locale"].as_str().unwrap();
+            let key = case["key"].as_str().unwrap();
+            let expected = case["message"].as_str().unwrap();
+            let messages = Messages::for_locale(Locale::for_language(locale));
+            let code = ErrorCode::from(key);
+            assert_eq!(messages.for_code(&code), expected, "{locale}/{key}");
+        }
+        // The unknown code's message, in both locales.
+        let unknown = ErrorCode::Unknown("no-such-code".into());
+        assert_eq!(Messages::en().for_code(&unknown), Messages::en().unexpected);
+        assert_eq!(Messages::ar().for_code(&unknown), Messages::ar().unexpected);
+    }
+
+    #[test]
+    fn serializes_like_php_to_array() {
+        // response.to_array fixtures: success and error-codes, in that order
+        let json = serde_json::to_string(&SiteverifyResponse::success()).unwrap();
+        assert_eq!(json, r#"{"success":true,"error-codes":[]}"#);
+        let json = serde_json::to_string(&SiteverifyResponse::failure(["bad-request"])).unwrap();
+        assert_eq!(json, r#"{"success":false,"error-codes":["bad-request"]}"#);
+    }
+}
