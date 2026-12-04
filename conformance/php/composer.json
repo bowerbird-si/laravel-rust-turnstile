@@ -1,13 +1,21 @@
 {
     "name": "bowerbird-si/laravel-rust-turnstile-conformance",
-    "description": "The PHP oracle for laravel-rust-turnstile's conformance fixtures.",
+    "description": "Generates the PHP parity fixtures for laravel-rust-turnstile (and its Go sibling) from ryangjchandler/laravel-cloudflare-turnstile itself.",
     "type": "project",
     "license": "MIT",
     "require": {
         "php": "^8.4",
-        "ryangjchandler/laravel-cloudflare-turnstile": "v3.0.4"
+        "laravel/framework": "13.45.0",
+        "orchestra/testbench": "^11.0",
+        "ryangjchandler/laravel-cloudflare-turnstile": "3.0.4"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Conformance\\": "tests/"
+        }
     },
     "config": {
-        "sort-packages": true
+        "sort-packages": true,
+        "platform-check": false
     }
 }

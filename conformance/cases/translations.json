@@ -1,0 +1,117 @@
+{
+  "group": "translations",
+  "cases": [
+    {
+      "id": "translation_en_missing-input-secret",
+      "ability": "translations.en",
+      "description": "The en message for missing-input-secret.",
+      "locale": "en",
+      "key": "missing-input-secret"
+    },
+    {
+      "id": "translation_en_invalid-input-secret",
+      "ability": "translations.en",
+      "description": "The en message for invalid-input-secret.",
+      "locale": "en",
+      "key": "invalid-input-secret"
+    },
+    {
+      "id": "translation_en_missing-input-response",
+      "ability": "translations.en",
+      "description": "The en message for missing-input-response.",
+      "locale": "en",
+      "key": "missing-input-response"
+    },
+    {
+      "id": "translation_en_invalid-input-response",
+      "ability": "translations.en",
+      "description": "The en message for invalid-input-response.",
+      "locale": "en",
+      "key": "invalid-input-response"
+    },
+    {
+      "id": "translation_en_bad-request",
+      "ability": "translations.en",
+      "description": "The en message for bad-request.",
+      "locale": "en",
+      "key": "bad-request"
+    },
+    {
+      "id": "translation_en_timeout-or-duplicate",
+      "ability": "translations.en",
+      "description": "The en message for timeout-or-duplicate.",
+      "locale": "en",
+      "key": "timeout-or-duplicate"
+    },
+    {
+      "id": "translation_en_internal-error",
+      "ability": "translations.en",
+      "description": "The en message for internal-error.",
+      "locale": "en",
+      "key": "internal-error"
+    },
+    {
+      "id": "translation_en_unexpected",
+      "ability": "translations.en",
+      "description": "The en message for unexpected.",
+      "locale": "en",
+      "key": "unexpected"
+    },
+    {
+      "id": "translation_ar_missing-input-secret",
+      "ability": "translations.ar",
+      "description": "The ar message for missing-input-secret.",
+      "locale": "ar",
+      "key": "missing-input-secret"
+    },
+    {
+      "id": "translation_ar_invalid-input-secret",
+      "ability": "translations.ar",
+      "description": "The ar message for invalid-input-secret.",
+      "locale": "ar",
+      "key": "invalid-input-secret"
+    },
+    {
+      "id": "translation_ar_missing-input-response",
+      "ability": "translations.ar",
+      "description": "The ar message for missing-input-response.",
+      "locale": "ar",
+      "key": "missing-input-response"
+    },
+    {
+      "id": "translation_ar_invalid-input-response",
+      "ability": "translations.ar",
+      "description": "The ar message for invalid-input-response.",
+      "locale": "ar",
+      "key": "invalid-input-response"
+    },
+    {
+      "id": "translation_ar_bad-request",
+      "ability": "translations.ar",
+      "description": "The ar message for bad-request.",
+      "locale": "ar",
+      "key": "bad-request"
+    },
+    {
+      "id": "translation_ar_timeout-or-duplicate",
+      "ability": "translations.ar",
+      "description": "The ar message for timeout-or-duplicate.",
+      "locale": "ar",
+      "key": "timeout-or-duplicate"
+    },
+    {
+      "id": "translation_ar_internal-error",
+      "ability": "translations.ar",
+      "description": "The ar message for internal-error.",
+      "locale": "ar",
+      "key": "internal-error"
+    },
+    {
+      "id": "translation_ar_unexpected",
+      "ability": "translations.ar",
+      "description": "The ar message for unexpected.",
+      "locale": "ar",
+      "key": "unexpected"
+    }
+  ]
+}

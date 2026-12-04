@@ -1,0 +1,49 @@
+{
+  "group": "facade",
+  "cases": [
+    {
+      "id": "facade_siteverify_success",
+      "ability": "facade.turnstile",
+      "description": "Turnstile::siteverify() goes through the container binding to Client.",
+      "config_secret": "1x0000000000000000000000000000000AA",
+      "token": "XXXX.DUMMY.TOKEN.XXXX",
+      "attempts": [
+        {
+          "status": 200,
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": "{\"success\":true,\"error-codes\":[]}"
+        }
+      ]
+    },
+    {
+      "id": "facade_dummy",
+      "ability": "facade.turnstile",
+      "description": "Turnstile::dummy() returns the dummy token.",
+      "op": "dummy"
+    },
+    {
+      "id": "facade_fake",
+      "ability": "facade.turnstile",
+      "description": "Turnstile::fake() swaps the binding for a FakeClient that passes.",
+      "op": "fake"
+    },
+    {
+      "id": "facade_fake_fail",
+      "ability": "facade.turnstile",
+      "description": "Turnstile::fake()->fail() makes the facade fail validation.",
+      "op": "fake",
+      "steps": [
+        "fail"
+      ]
+    },
+    {
+      "id": "facade_dummy_without_secret",
+      "ability": "config.secret",
+      "description": "With no services.turnstile.secret, resolving the client through the facade throws a TypeError.",
+      "op": "dummy",
+      "config_secret": null
+    }
+  ]
+}
