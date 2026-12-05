@@ -147,6 +147,126 @@ async fn the_dummy_token_is_php_s() {
 // ------------------------------------------------------------------ rule.validate.*
 
 #[tokio::test]
+async fn a_fake_pass_satisfies_the_rule_s_expectations() {
+    // Not a fixture case. PHP's FakeClient passes whatever the rule expects. The port's pass
+    // carries no claims, so a rule that expects an action, a hostname or a cdata still passes.
+    let rules = [
+        Turnstile::new().expect_action("contact"),
+        Turnstile::new().expect_hostname("example.com"),
+        Turnstile::new().expect_cdata("session-1"),
+        Turnstile::new()
+            .expect_action("contact")
+            .expect_hostname("example.com")
+            .expect_cdata("session-1"),
+    ];
+    for rule in rules {
+        let application = support::app(&[], "");
+        application
+            .scope(async move || {
+                testing::fake().await.unwrap();
+                Rules::new()
+                    .field(FIELD, [rule])
+                    .validate(&json!({ FIELD: "tok" }).as_object().cloned().unwrap())
+                    .await
+                    .expect("a fake pass satisfies the rule's expectations");
+            })
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn a_given_reply_is_checked_against_the_rule_s_expectations() {
+    // Not a fixture case. Unlike a fake pass, a reply given to the fake carries its claims, so
+    // they are checked.
+    for (action, shown) in [
+        ("login", vec!["An unexpected error occurred.".to_owned()]),
+        ("contact", Vec::new()),
+    ] {
+        let application = support::app(&[], "");
+        application
+            .scope(async || {
+                let reply = laravel_rust_turnstile::SiteverifyResponse::parse(
+                    200,
+                    format!(r#"{{"success":true,"action":"{action}"}}"#).as_bytes(),
+                )
+                .expect("a well-formed reply");
+                testing::fake().await.unwrap().respond_with(reply);
+                let errors = Rules::new()
+                    .field(FIELD, [Turnstile::new().expect_action("contact")])
+                    .validate(&json!({ FIELD: "tok" }).as_object().cloned().unwrap())
+                    .await;
+                match errors {
+                    Ok(()) => assert!(shown.is_empty(), "the action {action} is rejected"),
+                    Err(ValidationError::Invalid(errors)) => {
+                        assert_eq!(errors.errors().get(FIELD), Some(&shown), "action {action}");
+                    }
+                    Err(error) => panic!("validation could not run: {error}"),
+                }
+            })
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn an_action_keeps_the_configured_hostnames() {
+    // Not a fixture case. A rule that expects an action used to replace TURNSTILE_HOSTNAMES, which
+    // switched the hostname check off. The configured hostnames apply unless the rule names its
+    // own.
+    let vars = [
+        ("TURNSTILE_SECRET_KEY", support::TEST_SECRET),
+        ("TURNSTILE_HOSTNAMES", "example.com"),
+    ];
+    let cases: [(&str, &str, bool, &str); 3] = [
+        ("contact", "example.com", true, "the configured hostname"),
+        (
+            "contact",
+            "evil.example",
+            false,
+            "a hostname that is not configured",
+        ),
+        ("login", "example.com", false, "the action is wrong"),
+    ];
+    for (action, hostname, passes, note) in cases {
+        let application = support::app(&vars, "");
+        application
+            .scope(async || {
+                let _http = laravel::http::client::fake().with(
+                    "challenges.cloudflare.com/*",
+                    json!({ "success": true, "action": action, "hostname": hostname }),
+                );
+                let client = (*laravel::resolve::<TurnstileClient>().await.unwrap()).clone();
+                let request = laravel_rust_turnstile::SiteverifyRequest::new("tok").unwrap();
+                let expect = laravel_rust_turnstile::Expectations::new().action("contact");
+                assert_eq!(
+                    client.verify_with(request, &expect).await.is_ok(),
+                    passes,
+                    "{note}"
+                );
+            })
+            .await;
+    }
+    // A rule that names a hostname of its own replaces the configured ones.
+    let application = support::app(&vars, "");
+    application
+        .scope(async || {
+            let _http = laravel::http::client::fake().with(
+                "challenges.cloudflare.com/*",
+                json!({ "success": true, "action": "contact", "hostname": "other.example" }),
+            );
+            let client = (*laravel::resolve::<TurnstileClient>().await.unwrap()).clone();
+            let request = laravel_rust_turnstile::SiteverifyRequest::new("tok").unwrap();
+            let expect = laravel_rust_turnstile::Expectations::new()
+                .action("contact")
+                .hostname("other.example");
+            assert!(
+                client.verify_with(request, &expect).await.is_ok(),
+                "the rule's own hostname applies"
+            );
+        })
+        .await;
+}
+
+#[tokio::test]
 async fn a_passing_fake_lets_a_token_through() {
     // validation_pass, validation_fail_with_required_and_fake
     assert_eq!(
@@ -397,7 +517,7 @@ async fn the_locale_selects_the_messages_and_they_can_be_replaced() {
             let mut messages = Messages::en();
             messages.invalid_input_response = std::borrow::Cow::Borrowed("Custom published message.");
             let errors = Rules::new()
-                .field(FIELD, [Turnstile::new().messages(messages)])
+                .field(FIELD, [Turnstile::new().with_messages(messages)])
                 .validate(&json!({ FIELD: "tok" }).as_object().cloned().unwrap())
                 .await
                 .expect_err("rejected");

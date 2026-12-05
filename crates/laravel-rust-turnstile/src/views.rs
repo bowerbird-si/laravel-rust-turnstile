@@ -50,7 +50,7 @@ pub fn register(env: &mut Environment<'static>, config: &TurnstileConfig) {
             if !nonce_given && let Some(nonce) = laravel::view::csp_nonce() {
                 scripts = scripts.nonce(nonce);
             }
-            scripts.render().map(Value::from_safe_string).map_err(message)
+            Ok(Value::from_safe_string(scripts.render()))
         },
     );
 
@@ -70,7 +70,7 @@ pub fn register(env: &mut Environment<'static>, config: &TurnstileConfig) {
                     widget = add(widget, name, value)?;
                 }
             }
-            widget.render().map(Value::from_safe_string).map_err(message)
+            Ok(Value::from_safe_string(widget.render()))
         },
     );
 

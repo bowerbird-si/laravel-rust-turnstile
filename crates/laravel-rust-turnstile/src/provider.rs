@@ -18,6 +18,7 @@ use crate::{TurnstileClient, TurnstileConfig, views};
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
 pub struct TurnstileServiceProvider;
 
 impl TurnstileServiceProvider {

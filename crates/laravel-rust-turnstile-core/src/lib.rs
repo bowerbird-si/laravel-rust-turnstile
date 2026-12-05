@@ -31,7 +31,6 @@ mod messages;
 mod request;
 mod response;
 
-pub use html::{ScriptCallback, Scripts, Widget};
 pub use keys::{SecretKey, SiteKey};
 pub use messages::{ErrorCode, Locale, Messages};
 pub use request::{SiteverifyForm, SiteverifyRequest};
@@ -108,6 +107,7 @@ pub mod test_keys {
 ///
 /// PHP retries any non-200 reply, `400` and `403` included, which cannot succeed on a second try.
 #[must_use]
+#[doc(hidden)]
 pub fn is_retryable_status(status: u16) -> bool {
     status == 408 || status == 429 || (500..600).contains(&status)
 }

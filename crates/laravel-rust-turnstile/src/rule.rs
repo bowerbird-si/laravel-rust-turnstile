@@ -70,7 +70,7 @@ impl Turnstile {
     /// The messages for this rule, in place of the configured ones. PHP: a route that shows another
     /// language's published translations.
     #[must_use]
-    pub fn messages(mut self, messages: Messages) -> Self {
+    pub fn with_messages(mut self, messages: Messages) -> Self {
         self.messages = Some(messages);
         self
     }
@@ -102,7 +102,7 @@ impl ValidationRule for Turnstile {
         let messages = self
             .messages
             .clone()
-            .unwrap_or_else(|| client.config().messages());
+            .unwrap_or_else(|| client.config().effective_messages());
 
         // A missing field is what Cloudflare's `missing-input-response` means. A value that is
         // present but not a string, such as the `null` and arrays PHP throws a TypeError on, is an

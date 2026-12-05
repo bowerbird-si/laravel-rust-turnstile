@@ -71,6 +71,12 @@ pub struct TurnstileFake {
 
 impl TurnstileFake {
     /// Every token passes. This is what a fresh fake does.
+    ///
+    /// The pass carries no claims, so it satisfies a rule's [`expect_action`] and the other
+    /// expectation builders whatever they ask for, as PHP's fake does. To test a reply whose claims
+    /// are wrong, give the reply with [`respond_with`](Self::respond_with).
+    ///
+    /// [`expect_action`]: crate::Turnstile::expect_action
     pub fn pass(&self) -> &Self {
         self.set(Mode::Pass);
         self
@@ -98,7 +104,18 @@ impl TurnstileFake {
         self
     }
 
-    /// Every token gets exactly this response, for a reply that passes with the wrong claims.
+    /// Every token gets exactly this response. Unlike [`pass`](Self::pass), its claims are
+    /// checked, so it is how to test a pass with the wrong `action`, `hostname` or `cdata`:
+    ///
+    /// ```
+    /// # use laravel_rust_turnstile::{SiteverifyResponse, testing};
+    /// # async fn example() -> laravel::Result<()> {
+    /// let wrong_action = SiteverifyResponse::parse(200, br#"{"success":true,"action":"login"}"#)
+    ///     .expect("a well-formed reply");
+    /// testing::fake().await?.respond_with(wrong_action);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn respond_with(&self, response: SiteverifyResponse) -> &Self {
         self.set(Mode::Respond(response));
         self
@@ -111,6 +128,7 @@ impl TurnstileFake {
     }
 
     /// Panics unless the fake was asked to verify exactly `count` tokens.
+    #[track_caller]
     pub fn assert_verified_times(&self, count: usize) -> &Self {
         let verified = self.verified();
         assert_eq!(
@@ -124,6 +142,7 @@ impl TurnstileFake {
     }
 
     /// Panics unless the fake was not asked to verify any token.
+    #[track_caller]
     pub fn assert_nothing_verified(&self) -> &Self {
         self.assert_verified_times(0)
     }

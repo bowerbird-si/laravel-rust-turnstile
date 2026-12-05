@@ -11,12 +11,10 @@
 //! let widget = html::Widget::new(&site_key).attr("data-theme", "dark").unwrap();
 //!
 //! assert_eq!(
-//!     widget.render().unwrap(),
+//!     widget.render(),
 //!     "<div data-sitekey=\"1x00000000000000000000AA\" class=\"cf-turnstile\" data-theme=\"dark\"></div>"
 //! );
 //! ```
-
-use std::fmt;
 
 use crate::{Error, SCRIPT_URL, SiteKey};
 
@@ -56,7 +54,7 @@ impl Scripts {
     /// [`Error::InvalidCallbackName`] when `callback` is not `^[A-Za-z_][A-Za-z0-9_]*$`.
     pub fn onload(mut self, callback: impl Into<String>) -> Result<Self, Error> {
         let callback = callback.into();
-        ScriptCallback::check(&callback)?;
+        check_callback_name(&callback)?;
         self.onload = Some(callback);
         Ok(self)
     }
@@ -96,10 +94,8 @@ impl Scripts {
 
     /// The tag.
     ///
-    /// # Errors
-    ///
-    /// Never with this crate's constructors; they validate on input.
-    pub fn render(&self) -> Result<String, Error> {
+    #[must_use]
+    pub fn render(&self) -> String {
         let mut tag = format!("<script src=\"{SCRIPT_URL}\" async defer");
         if let Some(nonce) = &self.nonce {
             tag.push_str(" nonce=\"");
@@ -121,7 +117,7 @@ impl Scripts {
             }
         }
         tag.push_str("></script>");
-        Ok(tag)
+        tag
     }
 }
 
@@ -167,7 +163,7 @@ impl Widget {
         let name = name.into();
         let value = value.into();
         if CALLBACK_ATTRIBUTES.contains(&name.as_str()) {
-            ScriptCallback::check(&value)?;
+            check_callback_name(&value)?;
         }
         // `class` is merged by `Widget::class`, so it is not an attribute here.
         check_name(
@@ -183,10 +179,8 @@ impl Widget {
 
     /// The markup.
     ///
-    /// # Errors
-    ///
-    /// Never with this crate's constructors; they validate on input.
-    pub fn render(&self) -> Result<String, Error> {
+    #[must_use]
+    pub fn render(&self) -> String {
         let mut tag = format!("<div data-sitekey=\"{}\"", escape(&self.site_key));
         if !self.classes.is_empty() {
             tag.push_str(" class=\"");
@@ -201,51 +195,28 @@ impl Widget {
             tag.push('"');
         }
         tag.push_str("></div>");
-        Ok(tag)
+        tag
     }
 }
 
-/// A JavaScript function name, as the widget's callback attributes take.
+/// Checks a JavaScript function name, as the widget's callback attributes and the script tag's
+/// `onload` take one.
 ///
 /// PHP: `turnstile.blade.php` builds callback names from the widget's `id` after checking it with
 /// `/^[a-zA-Z_][a-zA-Z0-9_]*$/`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ScriptCallback(String);
-
-impl ScriptCallback {
-    /// A function name.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::InvalidCallbackName`] when `name` is not `^[A-Za-z_][A-Za-z0-9_]*$`. Unlike PHP's
-    /// regular expression, a final newline is not accepted here.
-    pub fn new(name: impl Into<String>) -> Result<Self, Error> {
-        let name = name.into();
-        Self::check(&name)?;
-        Ok(Self(name))
-    }
-
-    /// The name.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    fn check(name: &str) -> Result<(), Error> {
-        let mut chars = name.chars();
-        let first = chars.next().ok_or(Error::InvalidCallbackName)?;
-        let valid = |c: char| c.is_ascii_alphanumeric() || c == '_';
-        if (first.is_ascii_alphabetic() || first == '_') && chars.all(valid) {
-            Ok(())
-        } else {
-            Err(Error::InvalidCallbackName)
-        }
-    }
-}
-
-impl fmt::Display for ScriptCallback {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+///
+/// # Errors
+///
+/// [`Error::InvalidCallbackName`] when `name` is not `^[A-Za-z_][A-Za-z0-9_]*$`. Unlike PHP's
+/// regular expression, a final newline is not accepted here.
+fn check_callback_name(name: &str) -> Result<(), Error> {
+    let mut chars = name.chars();
+    let first = chars.next().ok_or(Error::InvalidCallbackName)?;
+    let valid = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    if (first.is_ascii_alphabetic() || first == '_') && chars.all(valid) {
+        Ok(())
+    } else {
+        Err(Error::InvalidCallbackName)
     }
 }
 
@@ -337,15 +308,15 @@ mod tests {
     fn the_script_tag_matches_php() {
         // view_scripts_default, view_scripts_nonce, view_scripts_data_attribute
         assert_eq!(
-            Scripts::new().render().unwrap(),
+            Scripts::new().render(),
             r#"<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>"#
         );
         assert_eq!(
-            Scripts::new().nonce("abc123").render().unwrap(),
+            Scripts::new().nonce("abc123").render(),
             r#"<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer nonce="abc123"></script>"#
         );
         assert_eq!(
-            Scripts::new().attr("data-foo", "bar").unwrap().render().unwrap(),
+            Scripts::new().attr("data-foo", "bar").unwrap().render(),
             r#"<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer data-foo="bar"></script>"#
         );
     }
@@ -379,11 +350,7 @@ mod tests {
     fn the_script_tag_escapes_values() {
         // view_scripts_escaping
         assert_eq!(
-            Scripts::new()
-                .attr("data-x", "a\"b<c>&d'")
-                .unwrap()
-                .render()
-                .unwrap(),
+            Scripts::new().attr("data-x", "a\"b<c>&d'").unwrap().render(),
             r#"<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer data-x="a&quot;b&lt;c&gt;&amp;d&#39;"></script>"#
         );
     }
@@ -394,12 +361,9 @@ mod tests {
         // view_widget_callback, view_widget_theme, view_widget_tabindex,
         // view_widget_all_documented_options
         let base = r#"<div data-sitekey="1x00000000000000000000AA" class="cf-turnstile""#;
+        assert_eq!(Widget::new(&site_key()).render(), format!("{base}></div>"));
         assert_eq!(
-            Widget::new(&site_key()).render().unwrap(),
-            format!("{base}></div>")
-        );
-        assert_eq!(
-            Widget::new(&site_key()).class("extra-class").render().unwrap(),
+            Widget::new(&site_key()).class("extra-class").render(),
             r#"<div data-sitekey="1x00000000000000000000AA" class="cf-turnstile extra-class"></div>"#
         );
         let all = Widget::new(&site_key())
@@ -417,8 +381,7 @@ mod tests {
             .unwrap()
             .attr("data-tabindex", "1")
             .unwrap()
-            .render()
-            .unwrap();
+            .render();
         assert_eq!(
             all,
             format!(
@@ -431,17 +394,14 @@ mod tests {
     fn the_widget_escapes_the_site_key_and_values() {
         // view_widget_site_key_escaping, view_widget_escaping
         assert_eq!(
-            Widget::new(&SiteKey::new("1x0000<>\"&AA").unwrap())
-                .render()
-                .unwrap(),
+            Widget::new(&SiteKey::new("1x0000<>\"&AA").unwrap()).render(),
             r#"<div data-sitekey="1x0000&lt;&gt;&quot;&amp;AA" class="cf-turnstile"></div>"#
         );
         assert_eq!(
             Widget::new(&site_key())
                 .attr("data-action", "a\"b<c>&d")
                 .unwrap()
-                .render()
-                .unwrap(),
+                .render(),
             r#"<div data-sitekey="1x00000000000000000000AA" class="cf-turnstile" data-action="a&quot;b&lt;c&gt;&amp;d"></div>"#
         );
     }
@@ -475,8 +435,7 @@ mod tests {
             .unwrap()
             .attr("aria-label", "Human check")
             .unwrap()
-            .render()
-            .unwrap();
+            .render();
         assert!(
             widget.ends_with(r#" data-size="compact" aria-label="Human check"></div>"#),
             "{widget}"
@@ -497,11 +456,7 @@ mod tests {
     fn id_is_an_ordinary_attribute() {
         // view_widget_custom_id: PHP drops it; the port renders it
         assert_eq!(
-            Widget::new(&site_key())
-                .attr("id", "my_widget")
-                .unwrap()
-                .render()
-                .unwrap(),
+            Widget::new(&site_key()).attr("id", "my_widget").unwrap().render(),
             r#"<div data-sitekey="1x00000000000000000000AA" class="cf-turnstile" id="my_widget"></div>"#
         );
     }
@@ -553,14 +508,13 @@ mod tests {
             .nonce("abc123")
             .onload("widgetLoaded")
             .unwrap()
-            .render()
-            .unwrap();
+            .render();
         assert_eq!(
             scripts,
             r#"<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer nonce="abc123" onload="widgetLoaded"></script>"#
         );
         // Giving either again replaces it; neither can be added a second time as an attribute.
-        let replaced = Scripts::new().nonce("a").nonce("b").render().unwrap();
+        let replaced = Scripts::new().nonce("a").nonce("b").render();
         assert_eq!(replaced.matches("nonce=").count(), 1);
         assert!(replaced.contains("nonce=\"b\""));
         // A load callback has to be a plain function name.
@@ -571,7 +525,7 @@ mod tests {
     #[test]
     fn a_valueless_attribute_renders_without_a_value() {
         assert_eq!(
-            Scripts::new().flag("crossorigin").unwrap().render().unwrap(),
+            Scripts::new().flag("crossorigin").unwrap().render(),
             r#"<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer crossorigin></script>"#
         );
     }

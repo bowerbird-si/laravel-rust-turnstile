@@ -74,7 +74,7 @@ pub struct TurnstileConfig {
 impl TurnstileConfig {
     /// The messages to show: this section's, or the locale's.
     #[must_use]
-    pub fn messages(&self) -> Messages {
+    pub fn effective_messages(&self) -> Messages {
         self.messages
             .clone()
             .unwrap_or_else(|| Messages::for_locale(self.locale))
@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(*config.retry_delay, Duration::from_millis(100));
         assert_eq!(config.endpoint, laravel_rust_turnstile_core::SITEVERIFY_URL);
         assert!(config.messages.is_none());
-        assert_eq!(config.messages(), Messages::en());
+        assert_eq!(config.effective_messages(), Messages::en());
     }
 
     #[test]

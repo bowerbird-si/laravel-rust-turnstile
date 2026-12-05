@@ -94,6 +94,7 @@ impl SiteverifyRequest {
 
     /// The form body, borrowing the secret so no second copy of it is made.
     #[must_use]
+    #[doc(hidden)]
     pub fn form<'a>(&'a self, secret: &'a SecretKey) -> SiteverifyForm<'a> {
         SiteverifyForm {
             request: self,
@@ -118,6 +119,7 @@ impl fmt::Debug for SiteverifyRequest {
 /// It serializes in the order Cloudflare documents: `secret`, `response`, `remoteip`,
 /// `idempotency_key`, each present only when set.
 #[derive(Clone, Copy)]
+#[doc(hidden)]
 pub struct SiteverifyForm<'a> {
     request: &'a SiteverifyRequest,
     secret: &'a SecretKey,
