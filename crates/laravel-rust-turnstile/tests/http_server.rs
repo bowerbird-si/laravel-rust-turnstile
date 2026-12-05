@@ -242,7 +242,7 @@ async fn nothing_is_sent_for_a_token_that_fails_its_checks() {
     assert!(
         SiteverifyRequest::new("tok")
             .expect("a valid token")
-            .idempotency_key_set()
+            .idempotency_key()
             .is_none()
     );
 }

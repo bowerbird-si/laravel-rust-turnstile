@@ -126,8 +126,11 @@ pub(crate) async fn siteverify(
 ) -> SiteverifyResponse {
     // One key for every attempt of this verification, so Cloudflare can tell a repeated request
     // from a reused token. A UUID is 36 bytes of ASCII, which is always a valid key.
-    let request = if config.attempts > 1 && request.idempotency_key_set().is_none() {
-        match request.clone().idempotency_key(laravel::str::uuid().to_string()) {
+    let request = if config.attempts > 1 && request.idempotency_key().is_none() {
+        match request
+            .clone()
+            .with_idempotency_key(laravel::str::uuid().to_string())
+        {
             Ok(request) => request,
             Err(error) => {
                 // Cannot happen with a UUID; if it does, go on without a key rather than without

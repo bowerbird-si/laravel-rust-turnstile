@@ -61,7 +61,6 @@ impl SiteverifyResponse {
 
     /// A pass for a test, which carries no claims. A check against expectations accepts it
     /// whatever it expects, as a test double should.
-    #[must_use]
     pub fn unclaimed_pass() -> Self {
         Self {
             unclaimed: true,
@@ -640,8 +639,13 @@ mod tests {
         // A fake's pass carries no claims, so it is not held to an action or a hostname.
         let pass = SiteverifyResponse::unclaimed_pass();
         assert!(
-            pass.check(&Expectations::new().action("contact").hostname("example.com").cdata("s1"))
-                .is_ok()
+            pass.check(
+                &Expectations::new()
+                    .action("contact")
+                    .hostname("example.com")
+                    .cdata("s1")
+            )
+            .is_ok()
         );
         // A pass read from the wire is.
         let wire = ok(r#"{"success":true,"action":"login"}"#).unwrap();
@@ -762,7 +766,10 @@ mod tests {
     #[test]
     fn a_code_is_the_string_cloudflare_sends() {
         // Known, unknown, in a list and alone: the wire shape is the plain string.
-        assert_eq!(serde_json::to_string(&ErrorCode::BadRequest).unwrap(), r#""bad-request""#);
+        assert_eq!(
+            serde_json::to_string(&ErrorCode::BadRequest).unwrap(),
+            r#""bad-request""#
+        );
         let unknown = ErrorCode::Unknown("new-code".into());
         assert_eq!(serde_json::to_string(&unknown).unwrap(), r#""new-code""#);
         assert_eq!(

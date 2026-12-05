@@ -19,7 +19,7 @@ use crate::{Error, MAX_IDEMPOTENCY_KEY_BYTES, MAX_TOKEN_BYTES};
 ///
 /// let request = SiteverifyRequest::new(DUMMY_TOKEN)
 ///     .unwrap()
-///     .idempotency_key("6f1c1b2e-4d0a-4c1e-9a4b-000000000001")
+///     .with_idempotency_key("6f1c1b2e-4d0a-4c1e-9a4b-000000000001")
 ///     .unwrap();
 /// assert_eq!(request.token(), DUMMY_TOKEN);
 /// ```
@@ -63,13 +63,13 @@ impl SiteverifyRequest {
 
     /// The `idempotency_key` that will be sent, when one is set.
     #[must_use]
-    pub fn idempotency_key_set(&self) -> Option<&str> {
+    pub fn idempotency_key(&self) -> Option<&str> {
         self.idempotency_key.as_deref()
     }
 
     /// Send the visitor's address as `remoteip`. Cloudflare uses it as a hint.
     #[must_use]
-    pub fn remote_ip(mut self, ip: IpAddr) -> Self {
+    pub fn with_remote_ip(mut self, ip: IpAddr) -> Self {
         self.remote_ip = Some(ip);
         self
     }
@@ -80,7 +80,7 @@ impl SiteverifyRequest {
     ///
     /// [`Error::InvalidIdempotencyKey`] when `key` is empty, longer than
     /// [`MAX_IDEMPOTENCY_KEY_BYTES`] or not printable ASCII.
-    pub fn idempotency_key(mut self, key: impl Into<String>) -> Result<Self, Error> {
+    pub fn with_idempotency_key(mut self, key: impl Into<String>) -> Result<Self, Error> {
         let key = key.into();
         if key.is_empty()
             || key.len() > MAX_IDEMPOTENCY_KEY_BYTES
@@ -217,8 +217,8 @@ mod tests {
     fn form_adds_only_the_fields_that_are_set() {
         let request = SiteverifyRequest::new("tok")
             .unwrap()
-            .remote_ip("192.0.2.1".parse().unwrap())
-            .idempotency_key("6f1c1b2e-4d0a-4c1e-9a4b-000000000001")
+            .with_remote_ip("192.0.2.1".parse().unwrap())
+            .with_idempotency_key("6f1c1b2e-4d0a-4c1e-9a4b-000000000001")
             .unwrap();
         assert_eq!(
             form_json(&request),
@@ -230,7 +230,7 @@ mod tests {
         // A key that was set is replaced, not repeated.
         let replaced = request
             .clone()
-            .idempotency_key("00000000-0000-0000-0000-000000000000")
+            .with_idempotency_key("00000000-0000-0000-0000-000000000000")
             .unwrap();
         assert_eq!(form_json(&replaced).matches("idempotency_key").count(), 1);
     }
@@ -238,14 +238,19 @@ mod tests {
     #[test]
     fn idempotency_key_is_bounded() {
         let ok = "k".repeat(MAX_IDEMPOTENCY_KEY_BYTES);
-        assert!(SiteverifyRequest::new("tok").unwrap().idempotency_key(ok).is_ok());
+        assert!(
+            SiteverifyRequest::new("tok")
+                .unwrap()
+                .with_idempotency_key(ok)
+                .is_ok()
+        );
         let long = "k".repeat(MAX_IDEMPOTENCY_KEY_BYTES + 1);
         assert_eq!(
-            SiteverifyRequest::new("tok").unwrap().idempotency_key(long),
+            SiteverifyRequest::new("tok").unwrap().with_idempotency_key(long),
             Err(Error::InvalidIdempotencyKey)
         );
         assert_eq!(
-            SiteverifyRequest::new("tok").unwrap().idempotency_key(""),
+            SiteverifyRequest::new("tok").unwrap().with_idempotency_key(""),
             Err(Error::InvalidIdempotencyKey)
         );
     }

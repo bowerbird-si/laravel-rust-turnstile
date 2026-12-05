@@ -131,7 +131,7 @@ impl ValidationRule for Turnstile {
         {
             let ip = request_of_field.ip();
             if !ip.is_unspecified() {
-                request = request.remote_ip(ip);
+                request = request.with_remote_ip(ip);
             }
         }
 

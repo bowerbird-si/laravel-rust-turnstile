@@ -112,11 +112,7 @@ impl TurnstileClient {
     ///
     /// [`Rejection::Failed`] when the token did not pass, and the other variants when a claim the
     /// application expects is missing or different.
-    pub async fn verify(
-        &self,
-        token: &str,
-        expect: &Expectations,
-    ) -> Result<SiteverifyResponse, Rejection> {
+    pub async fn verify(&self, token: &str, expect: &Expectations) -> Result<SiteverifyResponse, Rejection> {
         let response = self.siteverify(token).await;
         self.checked(response, expect)
     }
