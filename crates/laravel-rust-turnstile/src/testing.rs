@@ -51,7 +51,9 @@ impl FakeState {
     pub(crate) fn answer(&self, request: &SiteverifyRequest) -> SiteverifyResponse {
         let _ = request;
         match &self.mode {
-            Mode::Pass => SiteverifyResponse::success(),
+            // A pass made here carries no claims, so claim checks do not apply to it. A test
+            // whose rule expects an action still passes, as it does with PHP's fake.
+            Mode::Pass => SiteverifyResponse::unclaimed_pass(),
             Mode::Fail => SiteverifyResponse::failure([ErrorCode::InvalidInputResponse]),
             Mode::Expired => SiteverifyResponse::failure([ErrorCode::TimeoutOrDuplicate]),
             Mode::Respond(response) => response.clone(),

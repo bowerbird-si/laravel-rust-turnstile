@@ -135,7 +135,7 @@ impl ValidationRule for Turnstile {
             }
         }
 
-        match client.verify(Ok(request), &self.expect).await {
+        match client.verify_with(request, &self.expect).await {
             Ok(_) => Ok(()),
             Err(rejection) => {
                 let code = rejection.error_code();

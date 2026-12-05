@@ -9,9 +9,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// Every code Cloudflare documents for `error-codes`, plus the ones it keeps for any other string.
 ///
 /// PHP: the `match` arms in `Rules\Turnstile::validate()`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-#[serde(rename_all = "kebab-case")]
 pub enum ErrorCode {
     /// `missing-input-secret`
     MissingInputSecret,
@@ -93,6 +92,20 @@ impl ErrorCode {
             "internal-error" => Self::InternalError,
             _ => Self::Unknown(code),
         }
+    }
+}
+
+/// The code is the string Cloudflare sends, whatever the variant: `"bad-request"`, and
+/// `"new-code"` for one this crate does not know.
+impl Serialize for ErrorCode {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ErrorCode {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from(String::deserialize(deserializer)?))
     }
 }
 

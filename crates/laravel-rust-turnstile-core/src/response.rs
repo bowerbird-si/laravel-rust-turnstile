@@ -21,6 +21,9 @@ use serde::Deserializer;
 pub struct SiteverifyResponse {
     success: bool,
     error_codes: Vec<ErrorCode>,
+    /// Set on a pass that carries no claims because a test made it. Claim checks do not apply
+    /// to it. Nothing read from the wire ever sets this.
+    unclaimed: bool,
     hostname: Option<String>,
     action: Option<String>,
     cdata: Option<String>,
@@ -34,6 +37,7 @@ impl SiteverifyResponse {
         Self {
             success: true,
             error_codes: Vec::new(),
+            unclaimed: false,
             hostname: None,
             action: None,
             cdata: None,
@@ -51,6 +55,16 @@ impl SiteverifyResponse {
         Self {
             success: false,
             error_codes: error_codes.into_iter().map(Into::into).collect(),
+            ..Self::success()
+        }
+    }
+
+    /// A pass for a test, which carries no claims. A check against expectations accepts it
+    /// whatever it expects, as a test double should.
+    #[must_use]
+    pub fn unclaimed_pass() -> Self {
+        Self {
+            unclaimed: true,
             ..Self::success()
         }
     }
@@ -160,6 +174,9 @@ impl SiteverifyResponse {
         if !self.success {
             return Err(Rejection::Failed(self.error_codes.clone()));
         }
+        if self.unclaimed {
+            return Ok(self);
+        }
         expect.check(self)?;
         Ok(self)
     }
@@ -249,6 +266,7 @@ impl<'de> serde::de::Visitor<'de> for ResponseVisitor {
         Ok(SiteverifyResponse {
             success,
             error_codes,
+            unclaimed: false,
             hostname,
             action,
             cdata,
@@ -317,6 +335,29 @@ impl Expectations {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.action.is_none() && self.hostnames.is_empty() && self.cdata.is_none()
+    }
+
+    /// Whether a hostname was added with [`hostname`](Self::hostname). When none was, a caller
+    /// adds its own configured hostnames rather than replacing them.
+    #[must_use]
+    pub fn names_hostname(&self) -> bool {
+        !self.hostnames.is_empty()
+    }
+
+    /// These expectations together with the hostnames of `other`, for a caller that has hostnames
+    /// configured and is handed a rule's expectations: the rule's action and cdata, and both
+    /// hostname lists unless the rule names a hostname of its own.
+    #[must_use]
+    pub fn or_hostnames_from(&self, other: &Expectations) -> Expectations {
+        if self.names_hostname() {
+            self.clone()
+        } else {
+            Expectations {
+                action: self.action.clone(),
+                hostnames: other.hostnames.clone(),
+                cdata: self.cdata.clone(),
+            }
+        }
     }
 
     fn check(&self, response: &SiteverifyResponse) -> Result<(), Rejection> {
@@ -595,6 +636,23 @@ mod tests {
     }
 
     #[test]
+    fn a_test_pass_satisfies_any_expectation() {
+        // A fake's pass carries no claims, so it is not held to an action or a hostname.
+        let pass = SiteverifyResponse::unclaimed_pass();
+        assert!(
+            pass.check(&Expectations::new().action("contact").hostname("example.com").cdata("s1"))
+                .is_ok()
+        );
+        // A pass read from the wire is.
+        let wire = ok(r#"{"success":true,"action":"login"}"#).unwrap();
+        assert!(wire.check(&Expectations::new().action("contact")).is_err());
+        // The flag never reaches the wire in either direction.
+        let json = serde_json::to_string(&pass).unwrap();
+        assert_eq!(json, r#"{"success":true,"error-codes":[]}"#);
+        assert!(!ok(&json).unwrap().unclaimed);
+    }
+
+    #[test]
     fn check_fails_closed_without_codes() {
         // validation_fail_empty_error_codes
         let response = SiteverifyResponse::failure(Vec::<ErrorCode>::new());
@@ -699,6 +757,23 @@ mod tests {
         let unknown = ErrorCode::Unknown("no-such-code".into());
         assert_eq!(Messages::en().for_code(&unknown), Messages::en().unexpected);
         assert_eq!(Messages::ar().for_code(&unknown), Messages::ar().unexpected);
+    }
+
+    #[test]
+    fn a_code_is_the_string_cloudflare_sends() {
+        // Known, unknown, in a list and alone: the wire shape is the plain string.
+        assert_eq!(serde_json::to_string(&ErrorCode::BadRequest).unwrap(), r#""bad-request""#);
+        let unknown = ErrorCode::Unknown("new-code".into());
+        assert_eq!(serde_json::to_string(&unknown).unwrap(), r#""new-code""#);
+        assert_eq!(
+            serde_json::to_string(&SiteverifyResponse::failure(["new-code"])).unwrap(),
+            r#"{"success":false,"error-codes":["new-code"]}"#
+        );
+        // A code Cloudflare adds later reads back unchanged.
+        let read: ErrorCode = serde_json::from_str(r#""new-code""#).unwrap();
+        assert_eq!(read, unknown);
+        let read: ErrorCode = serde_json::from_str(r#""timeout-or-duplicate""#).unwrap();
+        assert_eq!(read, ErrorCode::TimeoutOrDuplicate);
     }
 
     #[test]

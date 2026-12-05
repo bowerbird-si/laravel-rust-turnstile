@@ -72,7 +72,11 @@ impl TurnstileClient {
     /// Nothing is sent when the token is empty, not printable ASCII, longer than 2048 bytes, or
     /// when no secret is configured. The token fails in each case.
     pub async fn siteverify(&self, token: &str) -> SiteverifyResponse {
-        self.siteverify_with(SiteverifyRequest::new(token)).await
+        match SiteverifyRequest::new(token) {
+            Ok(request) => self.siteverify_with(request).await,
+            Err(Error::MissingToken) => SiteverifyResponse::failure([ErrorCode::MissingInputResponse]),
+            Err(_) => SiteverifyResponse::failure([ErrorCode::InvalidInputResponse]),
+        }
     }
 
     /// Verifies a request built by hand, with a remote address or an idempotency key.
@@ -80,15 +84,7 @@ impl TurnstileClient {
     /// A request that does not validate fails as Cloudflare would answer it: with
     /// `missing-input-response` when its token is empty, and `invalid-input-response` otherwise.
     /// Nothing is sent.
-    pub async fn siteverify_with(&self, request: Result<SiteverifyRequest, Error>) -> SiteverifyResponse {
-        let request = match request {
-            Ok(request) => request,
-            Err(Error::MissingToken) => {
-                return SiteverifyResponse::failure([ErrorCode::MissingInputResponse]);
-            }
-            Err(_) => return SiteverifyResponse::failure([ErrorCode::InvalidInputResponse]),
-        };
-
+    pub async fn siteverify_with(&self, request: SiteverifyRequest) -> SiteverifyResponse {
         // One lock: answer from the fake and record the token together. A lock that cannot be
         // taken is treated as no fake, so the request goes to Cloudflare instead of being answered
         // from a state this client could not read.
@@ -110,9 +106,7 @@ impl TurnstileClient {
         http::siteverify(request, secret, &self.inner.config).await
     }
 
-    /// [`siteverify_with`](Self::siteverify_with), then checks a pass against `expect`.
-    ///
-    /// When `expect` names nothing, the hostnames from the configuration apply.
+    /// [`siteverify`](Self::siteverify), then checks a pass against `expect`.
     ///
     /// # Errors
     ///
@@ -120,15 +114,37 @@ impl TurnstileClient {
     /// application expects is missing or different.
     pub async fn verify(
         &self,
-        request: Result<SiteverifyRequest, Error>,
+        token: &str,
+        expect: &Expectations,
+    ) -> Result<SiteverifyResponse, Rejection> {
+        let response = self.siteverify(token).await;
+        self.checked(response, expect)
+    }
+
+    /// [`siteverify_with`](Self::siteverify_with), then checks a pass against `expect`.
+    ///
+    /// The hostnames from `TURNSTILE_HOSTNAMES` apply as well, unless `expect` names a hostname
+    /// of its own. Its action and cdata always apply.
+    ///
+    /// # Errors
+    ///
+    /// [`Rejection::Failed`] when the token did not pass, and the other variants when a claim the
+    /// application expects is missing or different.
+    pub async fn verify_with(
+        &self,
+        request: SiteverifyRequest,
         expect: &Expectations,
     ) -> Result<SiteverifyResponse, Rejection> {
         let response = self.siteverify_with(request).await;
-        let effective = if expect.is_empty() {
-            self.inner.config.expectations()
-        } else {
-            expect.clone()
-        };
+        self.checked(response, expect)
+    }
+
+    fn checked(
+        &self,
+        response: SiteverifyResponse,
+        expect: &Expectations,
+    ) -> Result<SiteverifyResponse, Rejection> {
+        let effective = expect.or_hostnames_from(&self.inner.config.expectations());
         response.check(&effective).cloned()
     }
 
