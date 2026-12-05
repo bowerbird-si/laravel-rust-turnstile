@@ -80,6 +80,11 @@
       "ability": "view.widget.livewire",
       "php": "With wire:model, emits wire:ignore, generated callbacks and an inline Livewire <script>.",
       "ports": "Omitted in v0.1 because Laravel for Rust and Laravel for Go have no Livewire runtime."
+    },
+    {
+      "ability": "view.widget.attributes",
+      "php": "An application can publish the package's Blade views and edit them.",
+      "ports": "The markup comes from the package's builders; an application that wants other markup writes its own template and calls the verification itself."
     }
   ]
 }

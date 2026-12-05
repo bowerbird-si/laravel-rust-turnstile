@@ -87,6 +87,7 @@ impl Scripts {
             &name,
             SCRIPT_ATTRIBUTES,
             SCRIPT_RESERVED,
+            false,
             self.attrs.iter().map(|(that, _)| that.as_str()),
         )?;
         self.attrs.push((name, value));
@@ -173,6 +174,7 @@ impl Widget {
             &name,
             WIDGET_ATTRIBUTES,
             WIDGET_RESERVED,
+            true,
             self.attrs.iter().map(|(that, _)| that.as_str()),
         )?;
         self.attrs.push((name, value));
@@ -266,8 +268,8 @@ const CALLBACK_ATTRIBUTES: &[&str] = &[
     "data-unsupported-callback",
 ];
 
-/// Attributes `Widget` accepts besides `data-*` and the callback attributes. `class` is merged
-/// through [`Widget::class`], so it is reserved here.
+/// Attributes `Widget` accepts besides `aria-*`, `data-*` and the callback attributes. `class` is
+/// merged through [`Widget::class`], so it is reserved here.
 const WIDGET_ATTRIBUTES: &[&str] = &["id", "dir", "lang", "title", "role", "tabindex"];
 
 /// The attribute `Widget` sets itself. Giving it is an error, where PHP would print it a second time.
@@ -281,6 +283,7 @@ fn check_name<'a>(
     name: &str,
     allowed: &[&str],
     reserved: &[&str],
+    aria: bool,
     given: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), Error> {
     let plain = (1..=64).contains(&name.len())
@@ -294,7 +297,9 @@ fn check_name<'a>(
         return Err(Error::ReservedAttribute(name.to_owned()));
     }
     let data = name.strip_prefix("data-").is_some_and(|rest| !rest.is_empty());
-    let listed = allowed.contains(&name) || CALLBACK_ATTRIBUTES.contains(&name) || data;
+    // An accessibility attribute is text the browser reads aloud, so it cannot run anything.
+    let aria = aria && name.strip_prefix("aria-").is_some_and(|rest| !rest.is_empty());
+    let listed = allowed.contains(&name) || CALLBACK_ATTRIBUTES.contains(&name) || data || aria;
     if !listed {
         return Err(Error::DisallowedAttribute(name.to_owned()));
     }
@@ -459,6 +464,32 @@ mod tests {
         assert_eq!(
             Widget::new(&site_key()).attr("class", "injected"),
             Err(Error::ReservedAttribute("class".into()))
+        );
+    }
+
+    #[test]
+    fn accessibility_attributes_are_accepted_on_the_widget() {
+        // view_widget_custom_attr
+        let widget = Widget::new(&site_key())
+            .attr("data-size", "compact")
+            .unwrap()
+            .attr("aria-label", "Human check")
+            .unwrap()
+            .render()
+            .unwrap();
+        assert!(
+            widget.ends_with(r#" data-size="compact" aria-label="Human check"></div>"#),
+            "{widget}"
+        );
+        assert_eq!(
+            Widget::new(&site_key()).attr("aria-", "x"),
+            Err(Error::DisallowedAttribute("aria-".into())),
+            "a bare `aria-` is not an attribute"
+        );
+        assert_eq!(
+            Scripts::new().attr("aria-label", "x"),
+            Err(Error::DisallowedAttribute("aria-label".into())),
+            "the script tag has no accessibility attributes"
         );
     }
 

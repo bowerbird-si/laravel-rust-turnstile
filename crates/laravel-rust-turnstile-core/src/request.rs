@@ -61,6 +61,12 @@ impl SiteverifyRequest {
         &self.token
     }
 
+    /// The `idempotency_key` that will be sent, when one is set.
+    #[must_use]
+    pub fn idempotency_key_set(&self) -> Option<&str> {
+        self.idempotency_key.as_deref()
+    }
+
     /// Send the visitor's address as `remoteip`. Cloudflare uses it as a hint.
     #[must_use]
     pub fn remote_ip(mut self, ip: IpAddr) -> Self {
