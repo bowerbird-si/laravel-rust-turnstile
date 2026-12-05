@@ -33,228 +33,536 @@ count = 146
 source = "self"
 
 [parity]
-level = "partial"
+level = "full"
 verified = 2026-12-04
+
 
 [[ability]]
 id = "config.site-key"
 upstream = "config('services.turnstile.key') / TURNSTILE_SITE_KEY and absent default"
-status = "planned"
+status = "covered"
 core = true
-
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_site_key_is_read_from_the_environment",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_widget_without_a_site_key_is_an_error",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::values_are_escaped",
+  "conformance/fixtures/views.json#view_widget_default",
+  "conformance/fixtures/views.json#view_widget_site_key_escaping",
+]
 [[ability]]
 id = "config.secret"
 upstream = "config('services.turnstile.secret') / TURNSTILE_SECRET_KEY and absent default"
-status = "planned"
+status = "diverged"
 core = true
-
+reason = "With no secret configured, resolving the client through the container throws a TypeError. The port fails closed locally with missing-input-secret and no network call."
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::without_a_secret_every_token_fails_without_a_request",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::without_a_secret_the_dummy_token_is_still_available_and_nothing_is_sent",
+  "conformance/fixtures/facade.json#facade_dummy_without_secret",
+  "conformance/fixtures/siteverify.json#siteverify_missing_config_secret",
+]
 [[ability]]
 id = "client.interface"
 upstream = "Contracts\\ClientInterface replaceable scoped binding"
-status = "planned"
-
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_client_is_one_scoped_service_named_by_the_interface",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_service_takes_a_token_as_the_interface_does",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_fake_states_replace_each_other",
+  "conformance/fixtures/client.json#client_interface_binding",
+  "conformance/fixtures/client.json#client_interface_shape",
+]
 [[ability]]
 id = "client.dummy-constant"
 upstream = "ClientInterface::RESPONSE_DUMMY_TOKEN"
-status = "planned"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_dummy_token_is_php_s",
+  "conformance/fixtures/client.json#client_dummy_constant",
+]
 
 [[ability]]
 id = "client.constructor-secret"
 upstream = "Client::__construct(string $secret)"
-status = "planned"
+status = "diverged"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_request_is_the_form_php_sends",
+  "conformance/fixtures/siteverify.json#siteverify_constructor_secret_bug",
+]
+reason = "Client::__construct(string $secret) stores $secret but never reads it. The port has no constructor argument: it sends the configured secret."
 
 [[ability]]
 id = "client.siteverify.request-format"
 upstream = "Client::siteverify() form POST with Accept: application/json"
-status = "planned"
+status = "diverged"
 core = true
-
+reason = "Any string is forwarded as the response field, including control characters and multibyte bytes, and an empty token is sent too. The port rejects those locally and sends no request."
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_request_is_the_form_php_sends",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::an_empty_or_special_token_needs_no_request",
+  "crates/laravel-rust-turnstile/tests/http_server.rs::nothing_is_sent_for_a_token_that_fails_its_checks",
+  "crates/laravel-rust-turnstile-core/src/request.rs::form_has_secret_and_response_in_that_order",
+  "conformance/fixtures/siteverify.json#siteverify_success_minimal",
+  "conformance/fixtures/siteverify.json#siteverify_unicode_token",
+  "conformance/fixtures/siteverify.json#siteverify_control_char_token",
+]
 [[ability]]
 id = "client.siteverify.success"
 upstream = "Client::siteverify() HTTP 200 with success: true"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_request_is_the_form_php_sends",
+  "conformance/fixtures/siteverify.json#siteverify_success_minimal",
+  "conformance/fixtures/siteverify.json#siteverify_success_full_metadata",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_reply_that_is_not_read_fails_closed_after_one_request",
+  "conformance/fixtures/siteverify.json#siteverify_non_empty_metadata_types",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_content_type_does_not_decide",
+  "conformance/fixtures/siteverify.json#siteverify_text_html_content_type",
+  "conformance/fixtures/siteverify.json#siteverify_no_content_type",
+  "crates/laravel-rust-turnstile-core/src/response.rs::reads_a_pass",
+]
 
 [[ability]]
 id = "client.siteverify.failure"
 upstream = "Client::siteverify() HTTP 200 with success: false and error-codes"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_failing_verdict_keeps_its_codes_and_is_not_retried",
+  "conformance/fixtures/siteverify.json#siteverify_failure_invalid_response",
+  "conformance/fixtures/siteverify.json#siteverify_failure_multiple_codes",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::a_failure_with_no_codes_is_still_a_failure",
+  "conformance/fixtures/siteverify.json#siteverify_failure_empty_error_codes",
+  "conformance/fixtures/siteverify.json#siteverify_failure_missing_error_codes",
+  "crates/laravel-rust-turnstile-core/src/response.rs::reads_a_failure_with_codes_in_order",
+]
 
 [[ability]]
 id = "client.siteverify.strict-bool"
 upstream = "Client::siteverify() strict boolean success === true check"
-status = "planned"
+status = "covered"
 core = true
-
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_reply_that_is_not_read_fails_closed_after_one_request",
+  "crates/laravel-rust-turnstile-core/src/response.rs::anything_but_a_boolean_true_is_not_a_pass",
+  "conformance/fixtures/siteverify.json#siteverify_strict_bool_string_true",
+  "conformance/fixtures/siteverify.json#siteverify_strict_bool_int_one",
+  "conformance/fixtures/siteverify.json#siteverify_strict_bool_null",
+  "conformance/fixtures/siteverify.json#siteverify_strict_bool_missing",
+]
 [[ability]]
 id = "client.siteverify.malformed-body"
 upstream = "Client::siteverify() HTTP 200 malformed JSON, oversized body, or non-array error-codes"
-status = "planned"
+status = "diverged"
 core = true
-
+reason = "A 200 body whose success flag is missing, not a boolean, or beside a repeated key gives a failure with no codes. The port fails closed with internal-error unless the reply is an HTTP 200 JSON object with one boolean success key and an array of string error-codes, within 64 KiB."
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_reply_that_is_not_read_fails_closed_after_one_request",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::raw_bodies_are_read_strictly",
+  "crates/laravel-rust-turnstile/tests/http_server.rs::a_reply_over_the_cap_fails",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::a_reply_over_the_cap_is_not_read_as_a_pass",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_content_type_does_not_decide",
+  "conformance/fixtures/siteverify.json#siteverify_malformed_json",
+  "conformance/fixtures/siteverify.json#siteverify_strict_bool_string_true",
+  "conformance/fixtures/siteverify.json#siteverify_wrong_case_key",
+  "conformance/fixtures/siteverify.json#siteverify_oversized_body",
+]
 [[ability]]
 id = "client.siteverify.fail-closed"
 upstream = "Client::siteverify() non-200 status, redirect, connection failure, or timeout"
-status = "planned"
+status = "diverged"
 core = true
-
+reason = "A non-200 reply and a transport failure give internal-error, as in PHP. Redirects are followed there, up to five hops and as a GET, and the reply at the end of the chain is trusted; the port never follows one."
+tests = [
+  "crates/laravel-rust-turnstile/tests/http_server.rs::a_truncated_connection_fails",
+  "crates/laravel-rust-turnstile/tests/http_server.rs::a_stalled_body_fails_within_the_total_timeout",
+  "crates/laravel-rust-turnstile/tests/http_server.rs::a_redirect_is_not_followed",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::exhausted_attempts_fail_closed",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_non_200_reply_is_not_a_verdict",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::a_redirect_is_not_followed",
+  "conformance/fixtures/siteverify.json#siteverify_http_500_exhausted",
+  "conformance/fixtures/siteverify.json#siteverify_connection_error",
+  "conformance/fixtures/siteverify.json#siteverify_http_302",
+]
 [[ability]]
 id = "client.siteverify.retry"
 upstream = "Client::siteverify() Http::retry(3, 100) retry and timeout policy"
-status = "planned"
+status = "diverged"
 core = true
-
+reason = "Http::retry(3, 100) makes three attempts on any non-200 reply, 400 included, with the HTTP client's default timeouts. The port makes three attempts within connect, per-attempt and total deadlines, retries only transport errors and HTTP 408, 429 and 5xx, and shares one idempotency key."
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::only_transient_failures_are_retried_with_one_idempotency_key",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::exhausted_attempts_fail_closed",
+  "crates/laravel-rust-turnstile/tests/http_server.rs::a_stalled_body_fails_within_the_total_timeout",
+  "conformance/fixtures/siteverify.json#siteverify_http_408_then_200",
+  "conformance/fixtures/siteverify.json#siteverify_http_400",
+  "conformance/fixtures/siteverify.json#siteverify_http_500_exhausted",
+]
 [[ability]]
 id = "client.dummy"
 upstream = "Client::dummy()"
-status = "planned"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_dummy_token_is_php_s",
+  "conformance/fixtures/client.json#client_dummy_method",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::without_a_secret_the_dummy_token_is_still_available_and_nothing_is_sent",
+  "conformance/fixtures/siteverify.json#siteverify_dummy_token",
+]
 
 [[ability]]
 id = "response.construct"
 upstream = "SiteverifyResponse::__construct, $success, and $errorCodes"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_response_shape_is_php_s",
+  "conformance/fixtures/client.json#response_construct_public_fields",
+]
 
 [[ability]]
 id = "response.success"
 upstream = "SiteverifyResponse::success()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_response_shape_is_php_s",
+  "conformance/fixtures/client.json#response_success_factory",
+  "crates/laravel-rust-turnstile-core/src/response.rs::serializes_like_php_to_array",
+]
 
 [[ability]]
 id = "response.failure"
 upstream = "SiteverifyResponse::failure($errorCodes = [])"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_response_shape_is_php_s",
+  "conformance/fixtures/client.json#response_failure_default",
+  "conformance/fixtures/client.json#response_failure_with_codes",
+  "crates/laravel-rust-turnstile-core/src/response.rs::serializes_like_php_to_array",
+]
 
 [[ability]]
 id = "response.to-array"
 upstream = "SiteverifyResponse::toArray()"
-status = "planned"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_response_shape_is_php_s",
+  "conformance/fixtures/client.json#response_failure_as_arrayable",
+  "crates/laravel-rust-turnstile-core/src/response.rs::serializes_like_php_to_array",
+]
 
 [[ability]]
 id = "testing.fake.default"
 upstream = "Turnstile::fake() / FakeClient default passing state"
-status = "planned"
+status = "diverged"
 core = true
-
+reason = "A fresh FakeClient passes an empty token too. The port's fake passes, but an empty token is checked before the fake is asked, so that one fails."
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_fresh_fake_passes_any_valid_token",
+  "conformance/fixtures/fake.json#fake_default_pass",
+  "conformance/fixtures/fake.json#fake_default_pass_empty_token",
+]
 [[ability]]
 id = "testing.fake.fail"
 upstream = "FakeClient::fail() returns invalid-input-response"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_fake_states_replace_each_other",
+  "conformance/fixtures/fake.json#fake_fail",
+]
 
 [[ability]]
 id = "testing.fake.expired"
 upstream = "FakeClient::expired() returns timeout-or-duplicate"
-status = "planned"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_fake_states_replace_each_other",
+  "conformance/fixtures/fake.json#fake_expired",
+]
 
 [[ability]]
 id = "testing.fake.transitions"
 upstream = "FakeClient::pass(), fail(), and expired() state transitions"
-status = "planned"
+status = "diverged"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_fresh_fake_passes_any_valid_token",
+  "conformance/fixtures/fake.json#fake_default_pass_empty_token",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_fake_states_replace_each_other",
+  "conformance/fixtures/fake.json#fake_fail_then_pass",
+  "conformance/fixtures/fake.json#fake_pass_then_fail",
+  "conformance/fixtures/fake.json#fake_fail_then_expired",
+  "conformance/fixtures/fake.json#fake_expired_then_pass",
+  "conformance/fixtures/fake.json#fake_expired_then_fail",
+  "crates/laravel-rust-turnstile-core/src/response.rs::check_fails_closed_without_codes",
+]
+reason = "FakeClient::expired() sets a flag that pass() and fail() do not clear. The port's fake has one state."
 
 [[ability]]
 id = "testing.fake.dummy"
 upstream = "FakeClient::dummy()"
-status = "planned"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_dummy_token_is_php_s",
+  "conformance/fixtures/fake.json#fake_dummy",
+]
 
 [[ability]]
 id = "rule.validate.pass"
 upstream = "Rules\\Turnstile::validate() passes on verified token"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_passing_fake_lets_a_token_through",
+  "conformance/fixtures/validation.json#validation_pass",
+  "conformance/fixtures/validation.json#validation_fail_with_required_and_fake",
+]
 
 [[ability]]
 id = "rule.validate.fail"
 upstream = "Rules\\Turnstile::validate() maps all 7 known error codes"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::every_code_gets_its_message",
+  "conformance/fixtures/validation.json#validation_fail_missing_input_secret",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_permanent_secret_error_is_its_own_message",
+  "conformance/fixtures/validation.json#validation_fail_invalid_input_secret",
+  "conformance/fixtures/validation.json#validation_fail_missing_input_response",
+  "conformance/fixtures/validation.json#validation_fail_invalid_input_response",
+  "conformance/fixtures/validation.json#validation_fail_bad_request",
+  "conformance/fixtures/validation.json#validation_fail_timeout_or_duplicate",
+  "conformance/fixtures/validation.json#validation_fail_internal_error",
+]
 
 [[ability]]
 id = "rule.validate.unknown-code"
 upstream = "Rules\\Turnstile::validate() maps unknown error codes to unexpected"
-status = "planned"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::every_code_gets_its_message",
+  "conformance/fixtures/validation.json#validation_fail_unknown_code",
+]
 
 [[ability]]
 id = "rule.validate.empty-error-codes"
 upstream = "Rules\\Turnstile::validate() when success is false and errorCodes is empty"
-status = "planned"
+status = "diverged"
 core = true
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_failure_without_codes_still_rejects",
+  "conformance/fixtures/validation.json#validation_fail_empty_error_codes",
+]
+reason = "The rule reports one failure per error code. The port fails closed with the unexpected message whenever verification did not succeed."
 
 [[ability]]
 id = "rule.validate.missing-blank"
 upstream = "Rules\\Turnstile::validate() on missing or blank input"
-status = "planned"
+status = "diverged"
 core = true
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_missing_or_blank_token_fails_without_a_request",
+  "conformance/fixtures/validation.json#validation_input_missing",
+  "conformance/fixtures/validation.json#validation_input_blank",
+  "conformance/fixtures/validation.json#validation_input_whitespace",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::required_first_gives_a_blank_token_the_required_message",
+  "conformance/fixtures/validation.json#validation_fail_with_required_blank",
+]
+reason = "The rule is not implicit, so missing or blank values skip it unless required is also present. The port's rule is implicit."
 
 [[ability]]
 id = "rule.validate.invalid-types"
 upstream = "Rules\\Turnstile::validate() on null, array, scalar, or overlong input"
-status = "planned"
+status = "diverged"
 core = true
-
+reason = "The value goes to siteverify(string) as is: null and arrays throw a TypeError, scalars are cast, and long strings are forwarded. The port rejects them with a validation error and no network call."
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_token_that_is_not_a_string_fails_with_a_message",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::token_length_is_bounded",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::an_empty_or_special_token_needs_no_request",
+  "conformance/fixtures/validation.json#validation_input_null",
+  "conformance/fixtures/validation.json#validation_input_array",
+  "conformance/fixtures/validation.json#validation_input_int",
+  "conformance/fixtures/validation.json#validation_input_overlong_2049",
+]
 [[ability]]
 id = "rule.validate.multiple-codes"
 upstream = "Rules\\Turnstile::validate() with multiple error-codes"
-status = "planned"
+status = "diverged"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::several_codes_give_the_first_message",
+  "conformance/fixtures/validation.json#validation_fail_multiple_codes_en",
+  "conformance/fixtures/validation.json#validation_fail_multiple_codes_ar",
+]
+reason = "The rule reports one failure per error code. The framework's rule reports one message, so the port shows the first code's."
 
 [[ability]]
 id = "translations.en"
 upstream = "resources/lang/en/errors.php (all 8 English error messages)"
-status = "planned"
+status = "covered"
 core = true
-
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_messages_are_the_php_package_s",
+  "crates/laravel-rust-turnstile-core/src/response.rs::the_message_tables_are_the_php_package_s",
+  "conformance/fixtures/translations.json#translation_en_unexpected",
+  "conformance/fixtures/translations.json#translation_en_bad-request",
+]
 [[ability]]
 id = "translations.ar"
 upstream = "resources/lang/ar/errors.php (all 8 Arabic error messages)"
-status = "planned"
-
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_messages_are_the_php_package_s",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_arabic_messages_name_their_codes",
+  "crates/laravel-rust-turnstile-core/src/response.rs::the_message_tables_are_the_php_package_s",
+  "conformance/fixtures/translations.json#translation_ar_unexpected",
+]
 [[ability]]
 id = "translations.override"
 upstream = "Locale selection and published translation overrides"
-status = "planned"
-
+status = "diverged"
+core = false
+reason = "The locale comes from the application, and publishing the vendor translations replaces a message. The port reads TURNSTILE_LOCALE, falls back to English for any other value, and takes a Messages value on the rule and in the config."
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_locale_selects_the_messages_and_they_can_be_replaced",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_arabic_messages_name_their_codes",
+  "conformance/fixtures/validation.json#validation_fail_multiple_codes_fallback_locale",
+  "conformance/fixtures/validation.json#validation_fail_with_published_translation_override",
+]
 [[ability]]
 id = "view.scripts"
 upstream = "View\\Components\\Scripts / <x-turnstile.scripts /> default tag"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_fixture_elements_match_what_the_templates_render",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_script_tag_matches_php",
+  "conformance/fixtures/views.json#view_scripts_default",
+  "crates/laravel-rust-turnstile-core/src/html.rs::the_script_tag_matches_php",
+  "crates/laravel-rust-turnstile-core/src/html.rs::the_script_tag_escapes_values",
+]
 
 [[ability]]
 id = "view.scripts.attributes"
 upstream = "<x-turnstile.scripts> passthrough attributes and CSP nonce"
-status = "planned"
-
+status = "diverged"
+core = false
+reason = "Every attribute is rendered on the script tag, a second src or an event handler included, and an application can publish and edit the package's Blade view. The port allows a fixed set, reserves src, async, defer, nonce and onload, escapes all values, and renders from builders."
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::attributes_the_builders_refuse_are_template_errors",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::a_nonce_reaches_the_script_tag",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_view_details_match_php",
+  "crates/laravel-rust-turnstile-core/src/html.rs::the_script_tag_keeps_its_own_attributes",
+  "crates/laravel-rust-turnstile-core/src/html.rs::onload_and_nonce_are_rendered_once",
+  "conformance/fixtures/views.json#view_scripts_duplicate_src",
+  "conformance/fixtures/views.json#view_scripts_published_view_override",
+]
 [[ability]]
 id = "view.widget"
 upstream = "View\\Components\\Turnstile / <x-turnstile /> default tag, class merge, and documented data-* options"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_fixture_elements_match_what_the_templates_render",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_widget_matches_php_for_the_documented_options",
+  "conformance/fixtures/views.json#view_widget_default",
+  "conformance/fixtures/views.json#view_widget_custom_class",
+  "conformance/fixtures/views.json#view_widget_action",
+  "conformance/fixtures/views.json#view_widget_cdata",
+  "conformance/fixtures/views.json#view_widget_callback",
+  "conformance/fixtures/views.json#view_widget_expired_callback",
+  "conformance/fixtures/views.json#view_widget_error_callback",
+  "conformance/fixtures/views.json#view_widget_theme",
+  "conformance/fixtures/views.json#view_widget_tabindex",
+  "conformance/fixtures/views.json#view_widget_all_documented_options",
+  "crates/laravel-rust-turnstile-core/src/html.rs::the_widget_matches_php_for_the_documented_options",
+  "crates/laravel-rust-turnstile-core/src/html.rs::the_widget_escapes_the_site_key_and_values",
+  "crates/laravel-rust-turnstile-core/src/html.rs::accessibility_attributes_are_accepted_on_the_widget",
+]
 
 [[ability]]
 id = "view.widget.attributes"
 upstream = "<x-turnstile> custom passthrough attributes and view override"
-status = "planned"
-
+status = "diverged"
+core = false
+reason = "Every attribute is rendered on the div, event handlers and a second data-sitekey included, and an application can publish and edit the package's Blade view. The port allows a fixed set of attributes, keeps data-sitekey from the configuration, and renders its markup from builders; an application that wants other markup writes its own template."
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::attributes_the_builders_refuse_are_template_errors",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::values_are_escaped",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_view_details_match_php",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::ids_that_php_rejects_render_here",
+  "crates/laravel-rust-turnstile-core/src/html.rs::the_widget_keeps_its_site_key_and_refuses_handlers",
+  "crates/laravel-rust-turnstile-core/src/html.rs::accessibility_attributes_are_accepted_on_the_widget",
+  "conformance/fixtures/views.json#view_widget_event_handler",
+  "conformance/fixtures/views.json#view_widget_overrides_sitekey",
+  "conformance/fixtures/views.json#view_widget_published_view_override",
+]
 [[ability]]
 id = "view.widget.id-validation"
 upstream = "turnstile.blade.php ID validation /^[a-zA-Z_][a-zA-Z0-9_]*$/ and id stripping"
-status = "planned"
-
+status = "diverged"
+core = false
+reason = "The id prop is checked with /^[a-zA-Z_][a-zA-Z0-9_]*$/ (a final newline passes) and left off the div. The port has no Livewire script to put an id into, so it renders id as an escaped attribute and enforces the pattern on JavaScript callback names instead."
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::an_id_is_rendered_and_callbacks_are_checked",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::ids_that_php_rejects_render_here",
+  "crates/laravel-rust-turnstile-core/src/html.rs::callback_names_have_to_be_identifiers",
+  "conformance/fixtures/views.json#view_widget_custom_id",
+  "conformance/fixtures/views.json#view_widget_invalid_id_hyphen",
+  "conformance/fixtures/views.json#view_widget_id_trailing_newline",
+]
 [[ability]]
 id = "view.widget.livewire"
 upstream = "turnstile.blade.php wire:model Livewire script, callback precedence, reset, and nonce"
-status = "planned"
+status = "diverged"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance.rs::there_is_no_livewire_script",
+  "conformance/fixtures/views.json#view_widget_wire_model",
+  "conformance/fixtures/views.json#view_widget_wire_model_custom_id",
+  "conformance/fixtures/views.json#view_widget_wire_model_nonce",
+  "conformance/fixtures/views.json#view_widget_wire_model_callback_precedence",
+  "conformance/fixtures/views.json#view_widget_wire_model_escaping",
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::ids_that_php_rejects_render_here",
+  "conformance/fixtures/views.json#view_widget_id_invalid_with_wire_model",
+]
+reason = "With wire:model, emits wire:ignore, generated callbacks and an inline Livewire <script>. The port has no Livewire runtime and emits no script."
 
 [[ability]]
 id = "provider.registration"
 upstream = "LaravelCloudflareTurnstileServiceProvider package registration and boot hooks"
-status = "planned"
+status = "covered"
 core = true
-
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_client_is_one_scoped_service_named_by_the_interface",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_site_key_is_read_from_the_environment",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::without_a_secret_every_token_fails_without_a_request",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_script_tag_matches_php",
+]
 [[ability]]
 id = "facade.turnstile"
 upstream = "Facades\\Turnstile (siteverify, dummy, fake)"
-status = "planned"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_facade_entry_points_have_their_equivalents",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_fake_states_replace_each_other",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_request_is_the_form_php_sends",
+  "conformance/fixtures/facade.json#facade_dummy",
+  "conformance/fixtures/facade.json#facade_fake",
+  "conformance/fixtures/facade.json#facade_fake_fail",
+  "conformance/fixtures/facade.json#facade_siteverify_success",
+]

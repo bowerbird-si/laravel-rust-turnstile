@@ -1,0 +1,154 @@
+//! Helpers for testing forms that use Turnstile. PHP: `Testing\FakeClient` and `Turnstile::fake()`.
+//!
+//! Each test's application has its own client, so a fake never reaches another test.
+//!
+//! ```
+//! use laravel::validation::{Rule, Rules};
+//! use laravel_rust_turnstile::{testing, DUMMY_TOKEN, Turnstile};
+//!
+//! # async fn example() -> laravel::Result<()> {
+//! testing::fake().await?.fail();
+//!
+//! let rules = Rules::new().field("cf-turnstile-response", [Turnstile::new()]);
+//! let input = serde_json::from_value(serde_json::json!({ "cf-turnstile-response": DUMMY_TOKEN }))?;
+//!
+//! assert!(rules.validate(&input).await.is_err());
+//! # Ok(())
+//! # }
+//! ```
+
+use laravel_rust_turnstile_core::{ErrorCode, SiteverifyRequest, SiteverifyResponse};
+
+use crate::TurnstileClient;
+
+/// What the fake answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum Mode {
+    /// Every token passes.
+    #[default]
+    Pass,
+    /// Every token fails with `invalid-input-response`.
+    Fail,
+    /// Every token fails with `timeout-or-duplicate`.
+    Expired,
+    /// Every token gets this exact response.
+    Respond(SiteverifyResponse),
+}
+
+/// The fake's state, shared between the client and the handle a test holds.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FakeState {
+    mode: Mode,
+    /// The tokens the fake was asked to verify, after their checks.
+    pub(crate) verified: Vec<String>,
+}
+
+impl FakeState {
+    /// The answer for a request.
+    ///
+    /// [`TurnstileClient::siteverify_with`](crate::TurnstileClient::siteverify_with) validates a
+    /// request before it looks for a fake, so the fake is asked only for tokens it would have sent.
+    pub(crate) fn answer(&self, request: &SiteverifyRequest) -> SiteverifyResponse {
+        let _ = request;
+        match &self.mode {
+            Mode::Pass => SiteverifyResponse::success(),
+            Mode::Fail => SiteverifyResponse::failure([ErrorCode::InvalidInputResponse]),
+            Mode::Expired => SiteverifyResponse::failure([ErrorCode::TimeoutOrDuplicate]),
+            Mode::Respond(response) => response.clone(),
+        }
+    }
+}
+
+/// A handle to the fake installed on an application's client.
+///
+/// It is not removed when the handle is dropped: each test's application has its own client.
+#[derive(Debug, Clone)]
+pub struct TurnstileFake {
+    client: TurnstileClient,
+}
+
+impl TurnstileFake {
+    /// Every token passes. This is what a fresh fake does.
+    pub fn pass(&self) -> &Self {
+        self.set(Mode::Pass);
+        self
+    }
+
+    /// Every token fails with `invalid-input-response`. PHP: `FakeClient::fail()`.
+    pub fn fail(&self) -> &Self {
+        self.set(Mode::Fail);
+        self
+    }
+
+    /// Every token fails with `timeout-or-duplicate`. PHP: `FakeClient::expired()`.
+    pub fn expired(&self) -> &Self {
+        self.set(Mode::Expired);
+        self
+    }
+
+    /// Every token fails with these codes.
+    pub fn fail_with<I, C>(&self, error_codes: I) -> &Self
+    where
+        I: IntoIterator<Item = C>,
+        C: Into<ErrorCode>,
+    {
+        self.set(Mode::Respond(SiteverifyResponse::failure(error_codes)));
+        self
+    }
+
+    /// Every token gets exactly this response, for a reply that passes with the wrong claims.
+    pub fn respond_with(&self, response: SiteverifyResponse) -> &Self {
+        self.set(Mode::Respond(response));
+        self
+    }
+
+    /// The tokens the fake was asked to verify, in order.
+    #[must_use]
+    pub fn verified(&self) -> Vec<String> {
+        self.client.verified()
+    }
+
+    /// Panics unless the fake was asked to verify exactly `count` tokens.
+    pub fn assert_verified_times(&self, count: usize) -> &Self {
+        let verified = self.verified();
+        assert_eq!(
+            verified.len(),
+            count,
+            "expected the fake to verify {count} token(s), got {}: {:?}",
+            verified.len(),
+            verified
+        );
+        self
+    }
+
+    /// Panics unless the fake was not asked to verify any token.
+    pub fn assert_nothing_verified(&self) -> &Self {
+        self.assert_verified_times(0)
+    }
+
+    fn set(&self, mode: Mode) {
+        self.client.retarget_fake(|state| state.mode = mode);
+    }
+}
+
+/// Installs a passing fake on this application's client.
+///
+/// # Errors
+///
+/// The client cannot be resolved.
+pub async fn fake() -> laravel::Result<TurnstileFake> {
+    let client = (*laravel::resolve::<TurnstileClient>().await?).clone();
+    client.set_fake(Some(FakeState::default()));
+    Ok(TurnstileFake { client })
+}
+
+/// Removes the fake, so requests go to Cloudflare again.
+///
+/// # Errors
+///
+/// The client cannot be resolved.
+pub async fn restore() -> laravel::Result<()> {
+    let client = (*laravel::resolve::<TurnstileClient>().await?).clone();
+    client.set_fake(None);
+    Ok(())
+}

@@ -14,7 +14,27 @@ repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
 
+[features]
+default = ["minijinja"]
+## Registers `turnstile_scripts`, `turnstile_widget` and `turnstile_site_key` in the framework's
+## MiniJinja engine.
+minijinja = ["laravel-rust/minijinja"]
+
 [dependencies]
+laravel-rust = { version = "0.2", default-features = false }
+laravel-rust-turnstile-core = { path = "../laravel-rust-turnstile-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+# Path only, without a version: a version here makes the first publish look the crate up on
+# crates.io before it exists.
+laravel-rust-turnstile-core = { path = "../laravel-rust-turnstile-core" }
+laravel-rust = { version = "0.2", default-features = false, features = ["database-sqlite"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util"] }
 
 [lints]
 workspace = true

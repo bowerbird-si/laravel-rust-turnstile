@@ -1,14 +1,53 @@
-//! Rust port of `ryangjchandler/laravel-cloudflare-turnstile`: Cloudflare Turnstile
-//! verification, validation rule, testing fakes and view helpers. Community package, not
+//! Rust port of [`ryangjchandler/laravel-cloudflare-turnstile`](https://github.com/ryangjchandler/laravel-cloudflare-turnstile)
+//! for [Laravel for Rust](https://github.com/laravel/rust-framework): Cloudflare Turnstile
+//! verification, a validation rule, the widget markup and a test fake. Community package, not
 //! affiliated with Laravel.
 //!
-//! Upstream: <https://github.com/ryangjchandler/laravel-cloudflare-turnstile>
+//! It covers what the PHP package does, and fails closed where that package does not: a reply
+//! that cannot be read is never a pass, the token field cannot be skipped by leaving out
+//! `required`, and a token is checked before anything is sent for it.
 //!
 //! ```
-//! assert_eq!(laravel_rust_turnstile::version(), env!("CARGO_PKG_VERSION"));
+//! use laravel::Application;
+//! use laravel_rust_turnstile::TurnstileServiceProvider;
+//!
+//! let _builder = Application::configure().with_providers(|providers| {
+//!     providers.add(TurnstileServiceProvider::new());
+//! });
 //! ```
+//!
+//! # Configuration
+//!
+//! `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are the keys Cloudflare gives you. The rest has
+//! defaults that suit most applications; see [`TurnstileConfig`].
+//!
+//! # Testing
+//!
+//! [`testing::fake`] answers every token without a request, as PHP's `Turnstile::fake()`.
+
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
+
+pub mod testing;
+
+mod client;
+mod config;
+mod http;
+mod provider;
+mod rule;
+#[cfg(feature = "minijinja")]
+mod views;
+
+pub use client::TurnstileClient;
+pub use config::{ConfigError, TurnstileConfig};
+pub use provider::TurnstileServiceProvider;
+pub use rule::Turnstile;
+
+pub use laravel_rust_turnstile_core::{
+    DUMMY_TOKEN, Error, ErrorCode, Expectations, Locale, MAX_RESPONSE_BYTES, MAX_TOKEN_BYTES, Messages,
+    RESPONSE_FIELD, Rejection, SCRIPT_URL, SITEVERIFY_URL, SecretKey, SiteKey, SiteverifyRequest,
+    SiteverifyResponse, html, test_keys,
+};
 
 /// The version of this crate.
 ///
