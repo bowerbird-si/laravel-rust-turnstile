@@ -89,33 +89,44 @@ async fn read_reply(
 }
 
 /// One attempt: send the form, read the reply.
+/// One attempt: send the form, read the reply. It takes at most `timeout`, or the time left
+/// before `deadline`, whichever is shorter, so a verification ends within its total time.
 async fn attempt(
     endpoint: &str,
     request: &SiteverifyRequest,
     secret: &laravel_rust_turnstile_core::SecretKey,
     config: &TurnstileConfig,
+    deadline: Instant,
 ) -> Result<SiteverifyResponse, AttemptError> {
-    let deadline = Instant::now() + *config.timeout;
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(AttemptError::Connection);
+    }
+    let budget = (*config.timeout).min(left);
+    let attempt_deadline = Instant::now() + budget;
     // A client of its own, so the application's redirects and hooks do not apply to this request.
     let pending = client::Client::new()
         .connect_timeout(*config.connect_timeout)
         .post(endpoint)
         .form(request.form(secret))
         .accept_json()
-        // Each wait for a chunk is bounded by `timeout`; `read_reply` bounds the whole read.
-        .timeout(*config.timeout)
+        // Each wait for a chunk is bounded by the budget; `read_reply` bounds the whole read.
+        .timeout(budget)
         .configure_transport(|transport| transport.redirect(client::reqwest::redirect::Policy::none()));
 
-    let response = timeout(*config.timeout, pending.stream())
+    let response = timeout(budget, pending.stream())
         .await
         .map_err(|_| AttemptError::Connection)?
         .map_err(|_| AttemptError::Connection)?;
-    let (status, body) = read_reply(response, deadline).await?;
+    let (status, body) = read_reply(response, attempt_deadline).await?;
     // The status is 200 here, so a status error cannot come back.
     SiteverifyResponse::parse(status, &body).map_err(|_| AttemptError::Malformed("malformed"))
 }
 
 /// Sends the request until a verdict is read, the attempts run out, or the total time is up.
+///
+/// The whole call ends within `total_timeout`: an attempt that starts near the end gets only the
+/// time left.
 ///
 /// A retry sends the same `idempotency_key`, so Cloudflare can tell a repeated request from a reused
 /// token. The key is made here when the caller gave none and there is more than one attempt.
@@ -143,10 +154,12 @@ pub(crate) async fn siteverify(
         request
     };
 
+    // One deadline for the whole verification. Every attempt is cut short by it.
     let start = Instant::now();
+    let deadline = start + *config.total_timeout;
     let mut last = AttemptError::Connection;
     for number in 1..=config.attempts {
-        match attempt(&config.endpoint, &request, secret, config).await {
+        match attempt(&config.endpoint, &request, secret, config, deadline).await {
             Ok(response) => return response,
             Err(error) => {
                 // The reason is logged, and never a byte of the reply.
@@ -157,7 +170,6 @@ pub(crate) async fn siteverify(
                 };
                 tracing::debug!(attempt = number, reason, "turnstile: attempt failed");
                 // The wait, and with it the next attempt, has to fit in the remaining time.
-                let deadline = start + *config.total_timeout;
                 let wait = error.delay(*config.retry_delay);
                 let fits = deadline.saturating_duration_since(Instant::now()) > wait;
                 let again = error.is_retryable() && number < config.attempts && fits;

@@ -9,7 +9,7 @@
 )]
 
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
 use laravel::Application;
@@ -71,16 +71,7 @@ fn server(reply: Reply) -> (String, std::thread::JoinHandle<Option<Duration>>) {
                 let _ = stream.write_all(head.as_bytes());
                 let _ = stream.write_all(body.as_bytes());
             }
-            Reply::Stall => {
-                let _ = stream.write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 40\r\nConnection: close\r\n\r\n{\"success\":tr",
-                );
-                let _ = stream.flush();
-                // Hold the connection open for a while. A client that waits for the rest of the
-                // body is still waiting when this ends; one with a deadline has already given up.
-                // Dropping the stream closes it, so this thread always ends.
-                std::thread::sleep(Duration::from_millis(1500));
-            }
+            Reply::Stall => hold_open(stream, Duration::from_millis(1500)),
             Reply::Truncate => {
                 let _ = stream.write_all(
                     b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 40\r\nConnection: close\r\n\r\n{\"success\":tr",
@@ -136,14 +127,107 @@ async fn a_whole_reply_is_read() {
     server.join().expect("the server thread ends");
 }
 
+/// Sends the start of a reply, then holds the connection open for `hold`. A client that waits for
+/// the rest of the body is still waiting when this ends; one with a deadline has already given up.
+/// Dropping the stream closes it, so the caller's thread always ends.
+fn hold_open(mut stream: TcpStream, hold: Duration) {
+    // No read here: a client that has given up sends nothing more and may not close either, so
+    // a read after this point would never return. The caller has read the request already.
+    let _ = stream.write_all(
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 40\r\nConnection: close\r\n\r\n{\"success\":tr",
+    );
+    let _ = stream.flush();
+    std::thread::sleep(hold);
+}
+
+/// A server that holds each of the first `connections` requests open for `hold`. A thread answers
+/// each connection, so several attempts can be waiting at once.
+///
+/// The acceptor stops after `accept_for` whether or not the client made every attempt, so joining
+/// it always returns.
+fn stalling_server(
+    connections: usize,
+    hold: Duration,
+    accept_for: Duration,
+) -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+    let address = listener.local_addr().expect("an address").to_string();
+    let acceptor = std::thread::spawn(move || {
+        listener.set_nonblocking(true).expect("a non-blocking listener");
+        let started = Instant::now();
+        let mut handlers = Vec::new();
+        while handlers.len() < connections && started.elapsed() < accept_for {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    handlers.push(std::thread::spawn(move || {
+                        let mut request = [0u8; 4096];
+                        let _ = stream.read(&mut request);
+                        hold_open(stream, hold);
+                    }));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("the listener failed: {error}"),
+            }
+        }
+        for handler in handlers {
+            handler.join().expect("the handler ends");
+        }
+    });
+    (address, acceptor)
+}
+
+#[tokio::test]
+async fn the_total_deadline_caps_the_whole_verification() {
+    // Three attempts of 500 ms each would be 1.5 s. With 600 ms in total, the second attempt gets
+    // only the time left and a third does not start.
+    let (address, server) = stalling_server(3, Duration::from_millis(1500), Duration::from_millis(1200));
+    let mut config = TurnstileConfig::default();
+    config.secret_key = Some(SecretKey::new(test_keys::SECRET_KEY_PASSES).expect("the test secret"));
+    config.attempts = 3;
+    config.timeout = Duration::from_millis(500).into();
+    config.connect_timeout = Duration::from_millis(500).into();
+    config.total_timeout = Duration::from_millis(600).into();
+    config.retry_delay = Duration::ZERO.into();
+    config.endpoint = format!("http://{address}/siteverify");
+    let client = TurnstileClient::new(config);
+
+    // The clock starts once the application exists: starting one is not what is measured.
+    let application = application();
+    let started = Instant::now();
+    let response = application
+        .scope(async move || client.siteverify("tok").await)
+        .await;
+    let elapsed = started.elapsed();
+    assert_eq!(response.error_codes(), [ErrorCode::InternalError]);
+    assert!(
+        elapsed >= Duration::from_millis(550),
+        "it uses its whole budget: {elapsed:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(800),
+        "the total deadline ends the verification, not each attempt: {elapsed:?}"
+    );
+    server.join().expect("the server ends");
+}
+
 #[tokio::test]
 async fn a_stalled_body_fails_within_the_total_timeout() {
     // The framework bounds each wait for a chunk by `timeout`, so a body that arrives and then
     // stops is caught by that too. The server holds the connection for 1.5 s; the verification has
     // 400 ms in total, so it has to end well before the server lets go.
     let (address, server) = server(Reply::Stall);
+    // The clock starts once the application exists: starting one is not what is measured.
+    let application = application();
     let started = Instant::now();
-    let response = verify(client(&address, Duration::from_millis(400))).await;
+    let response = application
+        .scope(async move || {
+            client(&address, Duration::from_millis(400))
+                .siteverify("tok")
+                .await
+        })
+        .await;
     let elapsed = started.elapsed();
     assert_eq!(response.error_codes(), [ErrorCode::InternalError]);
     assert!(
@@ -208,8 +292,11 @@ async fn a_reply_over_the_cap_fails() {
     let (address, server) = server(Reply::Oversized(
         laravel_rust_turnstile::MAX_RESPONSE_BYTES + 1024,
     ));
+    let application = application();
     let started = Instant::now();
-    let response = verify(client(&address, Duration::from_secs(5))).await;
+    let response = application
+        .scope(async move || client(&address, Duration::from_secs(5)).siteverify("tok").await)
+        .await;
     assert_eq!(response.error_codes(), [ErrorCode::InternalError]);
     // The read stops at the cap rather than at the end of the body.
     assert!(started.elapsed() < Duration::from_secs(4));
