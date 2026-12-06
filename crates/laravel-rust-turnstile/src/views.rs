@@ -17,7 +17,7 @@ use crate::TurnstileConfig;
 ///
 /// - `turnstile_scripts(attrs={}, **attrs)`: the `<script>` tag that loads the widget script. With
 ///   no `nonce` attribute it uses the request's Content Security Policy nonce; `nonce=none` leaves
-///   it out.
+///   it out. `onload="initWidget"` names a function for the script to call once it has loaded.
 /// - `turnstile_widget(attrs={}, **attrs)`: the widget's `<div>` with the configured site key.
 ///   `class` is added after `cf-turnstile`, as PHP merges it.
 /// - `turnstile_site_key()`: the configured site key, or nothing when none is set.
@@ -40,6 +40,13 @@ pub fn register(env: &mut Environment<'static>, config: &TurnstileConfig) {
                         nonce_given = true;
                         if !value.is_none() && !value.is_undefined() {
                             scripts = scripts.nonce(value.to_string());
+                        }
+                    }
+                    // The name is written into JavaScript, so the builder checks that it is a
+                    // plain function name.
+                    ("onload", value) => {
+                        if !value.is_none() && !value.is_undefined() && value != Value::from(false) {
+                            scripts = scripts.onload(value.to_string()).map_err(message)?;
                         }
                     }
                     ("class", _) => return Err(refused("class", "the script tag takes no class")),

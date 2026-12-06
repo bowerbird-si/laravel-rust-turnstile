@@ -862,6 +862,20 @@ async fn the_script_tag_matches_php() {
 }
 
 #[tokio::test]
+async fn a_load_callback_reaches_the_script_tag_when_its_name_is_plain() {
+    // Not a fixture case. PHP prints an `onload` attribute as it is given. The port takes one whose
+    // value is a plain function name, and refuses any other.
+    let html = render(&[], r#"{{ turnstile_scripts(onload="initWidget") }}"#)
+        .await
+        .expect("a plain function name");
+    assert!(html.ends_with(r#" onload="initWidget"></script>"#), "{html}");
+    for bad in ["alert(1)", "a b", ""] {
+        let outcome = render(&[], &format!(r#"{{{{ turnstile_scripts(onload='{bad}') }}}}"#)).await;
+        assert!(outcome.is_err(), "onload {bad:?} must be refused");
+    }
+}
+
+#[tokio::test]
 async fn a_nonce_reaches_the_script_tag() {
     // view_scripts_nonce: PHP passes a nonce attribute through.
     let html = render(&[], r#"{{ turnstile_scripts(nonce="abc123") }}"#)
