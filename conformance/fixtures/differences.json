@@ -43,8 +43,8 @@
     },
     {
       "ability": "testing.fake.default",
-      "php": "A fresh FakeClient passes an empty token too.",
-      "ports": "Pass, but still reject an empty token before the fake is asked."
+      "php": "A fresh FakeClient passes an empty token too, and the fake can be installed in production.",
+      "ports": "Pass, but check an empty token before the fake is asked, so that one fails; and refuse to install in production."
     },
     {
       "ability": "rule.validate.empty-error-codes",

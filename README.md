@@ -141,6 +141,9 @@ Each deliberate difference, with what PHP does first.
     escaped attribute; the pattern is enforced on JavaScript callback names instead.
 17. **Livewire.** With `wire:model`, PHP adds `wire:ignore`, generated callbacks and an inline Livewire
     `<script>`. Here there is no Livewire, and no script is added.
+18. **The fake in production.** PHP's fake can be installed anywhere, production included. Here
+    `testing::fake()` refuses in production: a fake passes every token, so a call left in a route
+    would open the form to everyone.
 
 ## Installation and configuration
 
@@ -172,7 +175,7 @@ covers the rule, the widget and testing.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-113 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
+114 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing

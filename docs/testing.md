@@ -13,6 +13,10 @@ let fake = testing::fake().await?;             // every token passes
 Then post your form with `DUMMY_TOKEN` in `cf-turnstile-response`. The fake replaces what the client would
 send to Cloudflare. PHP: `Turnstile::fake()`.
 
+The fake refuses to install in production (`APP_ENV=production`, the default when the variable is
+unset). A fake passes every token, so a call left in a route would open the form to everyone. A test
+suite sets `APP_ENV=testing`. PHP's fake can be installed anywhere.
+
 It has one state at a time. Each of these replaces the previous one:
 
 | Call | Every token… |

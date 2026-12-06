@@ -154,11 +154,20 @@ impl TurnstileFake {
 
 /// Installs a passing fake on this application's client.
 ///
+/// It refuses in production (`APP_ENV=production`, the default when the variable is unset): a
+/// fake passes every token, so a call left in a route would open the form to everyone.
+///
 /// # Errors
 ///
-/// The client cannot be resolved.
+/// The client cannot be resolved, or the application runs in production.
 pub async fn fake() -> laravel::Result<TurnstileFake> {
     let client = (*laravel::resolve::<TurnstileClient>().await?).clone();
+    if laravel::config().app.env.is_production() {
+        return Err(laravel::abort_with(
+            500,
+            "the Turnstile fake cannot be installed in production",
+        ));
+    }
     client.set_fake(Some(FakeState::default()));
     Ok(TurnstileFake { client })
 }

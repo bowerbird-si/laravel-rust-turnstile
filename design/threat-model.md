@@ -88,6 +88,9 @@ fails locally with `invalid-input-response`.
   cannot reach a log.
 - A pass made by the test fake carries no claims and is not checked against expectations. A reply
   given to the fake with `respond_with` is read from the wire and is checked.
+- The fake refuses to install in production, which is also the environment when `APP_ENV` is unset.
+  A fake that passes every token must not be one forgotten call away from an open form. Removing it
+  is allowed anywhere.
 
 ### Markup
 

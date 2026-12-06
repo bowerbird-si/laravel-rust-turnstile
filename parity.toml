@@ -263,9 +263,10 @@ id = "testing.fake.default"
 upstream = "Turnstile::fake() / FakeClient default passing state"
 status = "diverged"
 core = true
-reason = "A fresh FakeClient passes an empty token too. The port's fake passes, but an empty token is checked before the fake is asked, so that one fails."
+reason = "A fresh FakeClient passes an empty token too, and PHP's fake can be installed in production. The port's fake passes, but an empty token is checked before the fake is asked, so that one fails; and it refuses to install in production."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_fresh_fake_passes_any_valid_token",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_fake_refuses_to_install_in_production",
   "conformance/fixtures/fake.json#fake_default_pass",
   "conformance/fixtures/fake.json#fake_default_pass_empty_token",
 ]

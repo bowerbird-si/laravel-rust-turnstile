@@ -175,6 +175,41 @@ async fn a_fake_pass_satisfies_the_rule_s_expectations() {
 }
 
 #[tokio::test]
+async fn the_fake_refuses_to_install_in_production() {
+    // Not a fixture case. PHP's fake can be installed anywhere. A fake that passes every token
+    // must not be one forgotten call away from an open form, so it refuses in production.
+    let application = support::app(
+        &[
+            ("APP_ENV", "production"),
+            ("TURNSTILE_SITE_KEY", "0x4AAAAAAA-site-key"),
+            ("TURNSTILE_SECRET_KEY", "0x4AAAAAAA-secret-key"),
+        ],
+        "",
+    );
+    application
+        .scope(async || {
+            let error = testing::fake()
+                .await
+                .expect_err("refused in production")
+                .to_string();
+            assert!(error.contains("cannot be installed in production"), "{error}");
+            // Nothing was installed: the client still goes to the network.
+            let client = (*laravel::resolve::<TurnstileClient>().await.unwrap()).clone();
+            let _http = laravel::http::client::fake().with(
+                "challenges.cloudflare.com/*",
+                json!({ "success": false, "error-codes": ["invalid-input-response"] }),
+            );
+            assert_eq!(
+                client.siteverify("tok").await.error_codes(),
+                [ErrorCode::InvalidInputResponse]
+            );
+            // Removing a fake is always allowed.
+            testing::restore().await.expect("restore is never refused");
+        })
+        .await;
+}
+
+#[tokio::test]
 async fn a_given_reply_is_checked_against_the_rule_s_expectations() {
     // Not a fixture case. Unlike a fake pass, a reply given to the fake carries its claims, so
     // they are checked.
