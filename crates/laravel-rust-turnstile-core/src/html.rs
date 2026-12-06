@@ -249,12 +249,13 @@ const WIDGET_RESERVED: &[&str] = &["data-sitekey", "class"];
 /// Checks an attribute name against what one element accepts.
 ///
 /// A name is plain lowercase ASCII with `-` and `_`, at most 64 bytes. The element's own attributes
-/// are reserved, everything else has to be allowed by name or be a non-empty `data-*`.
+/// are reserved, everything else has to be allowed by name or be a non-empty `data-*`. The widget
+/// also takes `aria-*` and the callback attributes; the script tag takes neither.
 fn check_name<'a>(
     name: &str,
     allowed: &[&str],
     reserved: &[&str],
-    aria: bool,
+    widget: bool,
     given: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), Error> {
     let plain = (1..=64).contains(&name.len())
@@ -269,9 +270,11 @@ fn check_name<'a>(
     }
     let data = name.strip_prefix("data-").is_some_and(|rest| !rest.is_empty());
     // An accessibility attribute is text the browser reads aloud, so it cannot run anything.
-    let aria = aria && name.strip_prefix("aria-").is_some_and(|rest| !rest.is_empty());
-    let listed = allowed.contains(&name) || CALLBACK_ATTRIBUTES.contains(&name) || data || aria;
-    if !listed {
+    let aria = widget && name.strip_prefix("aria-").is_some_and(|rest| !rest.is_empty());
+    // A callback attribute names a function Turnstile calls, so it belongs to the widget alone.
+    let callback = CALLBACK_ATTRIBUTES.contains(&name);
+    let listed = allowed.contains(&name) || data || (widget && (aria || callback));
+    if !listed || (callback && !widget) {
         return Err(Error::DisallowedAttribute(name.to_owned()));
     }
     if given.into_iter().any(|that| that == name) {
@@ -520,6 +523,34 @@ mod tests {
         // A load callback has to be a plain function name.
         assert_eq!(Scripts::new().onload("alert(1)"), Err(Error::InvalidCallbackName));
         assert_eq!(Scripts::new().onload(""), Err(Error::InvalidCallbackName));
+    }
+
+    #[test]
+    fn the_script_tag_takes_no_callback_attribute() {
+        // A callback names a function Turnstile calls from the widget. On a script tag it would
+        // be read as a function with no name, or with the attribute's own name.
+        for attribute in CALLBACK_ATTRIBUTES {
+            assert_eq!(
+                Scripts::new().attr(*attribute, "fn"),
+                Err(Error::DisallowedAttribute((*attribute).to_owned())),
+                "{attribute}"
+            );
+            assert_eq!(
+                Scripts::new().flag(*attribute),
+                Err(Error::DisallowedAttribute((*attribute).to_owned())),
+                "a bare {attribute}"
+            );
+            // On the widget it is taken, and its value has to be a plain function name.
+            assert!(
+                Widget::new(&site_key()).attr(*attribute, "fn").is_ok(),
+                "{attribute}"
+            );
+            assert_eq!(
+                Widget::new(&site_key()).attr(*attribute, "a b"),
+                Err(Error::InvalidCallbackName),
+                "{attribute}"
+            );
+        }
     }
 
     #[test]

@@ -71,6 +71,12 @@ impl TurnstileClient {
     ///
     /// Nothing is sent when the token is empty, not printable ASCII, longer than 2048 bytes, or
     /// when no secret is configured. The token fails in each case.
+    ///
+    /// # Panics
+    ///
+    /// Outside an application. The request goes through the framework's HTTP client, which works
+    /// in a request, in a command and in [`Application::scope`](laravel::Application::scope). The
+    /// validation rule always runs inside a request.
     pub async fn siteverify(&self, token: &str) -> SiteverifyResponse {
         match SiteverifyRequest::new(token) {
             Ok(request) => self.siteverify_with(request).await,

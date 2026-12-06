@@ -112,6 +112,30 @@ pub fn is_retryable_status(status: u16) -> bool {
     status == 408 || status == 429 || (500..600).contains(&status)
 }
 
+/// Whether a `siteverify` endpoint may be used: `https` anywhere, or `http` on a loopback
+/// address, so a local test server can stand in for Cloudflare. Cleartext to any other host would
+/// send the secret key where anyone could read it.
+///
+/// The address is read the way the HTTP client reads it, with the same URL parser, so a host
+/// written in an unusual form is judged by where it really points.
+#[doc(hidden)]
+#[must_use]
+pub fn is_allowed_endpoint(endpoint: &str) -> bool {
+    let Ok(url) = url::Url::parse(endpoint) else {
+        return false;
+    };
+    match url.scheme() {
+        "https" => url.host_str().is_some(),
+        "http" => match url.host() {
+            Some(url::Host::Domain(host)) => host == "localhost",
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            None => false,
+        },
+        _ => false,
+    }
+}
+
 /// An invalid key, token or attribute. The message never contains a secret or a token.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -162,5 +186,40 @@ mod tests {
     #[test]
     fn version_is_set() {
         assert_eq!(super::version(), env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn an_endpoint_is_https_or_http_on_loopback() {
+        for good in [
+            "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+            "https://challenges.cloudflare-cn.com/turnstile/v0/siteverify",
+            "https://example.com",
+            // The URL parser reads this as https://x/, so it is an https endpoint.
+            "https:///x",
+            "http://127.0.0.1:8080/siteverify",
+            // Any address of the loopback block.
+            "http://127.0.0.2/x",
+            "http://[::1]:8080/siteverify",
+            "http://localhost/siteverify",
+            "http://LOCALHOST/x",
+            "http://user:pw@127.0.0.1:8080/x",
+        ] {
+            assert!(super::is_allowed_endpoint(good), "{good}");
+        }
+        for bad in [
+            "",
+            "http://example.com/siteverify",
+            "http://192.168.1.2/siteverify",
+            "ftp://127.0.0.1/x",
+            "file:///etc/passwd",
+            "challenges.cloudflare.com/turnstile/v0/siteverify",
+            "http://127.0.0.1.evil.example/x",
+            "http://evil@localhost.evil.example/x",
+            "http://127.0.0.1@evil.example/x",
+            "http://localhost.evil.example/",
+            "http://sub.localhost/",
+        ] {
+            assert!(!super::is_allowed_endpoint(bad), "{bad}");
+        }
     }
 }

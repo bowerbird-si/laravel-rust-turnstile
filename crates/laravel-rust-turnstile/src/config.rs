@@ -100,7 +100,7 @@ impl TurnstileConfig {
     ///
     /// [`ConfigError`] naming the first setting that is wrong.
     pub fn validate(&self, production: bool) -> Result<(), ConfigError> {
-        if !is_allowed_endpoint(&self.endpoint) {
+        if !laravel_rust_turnstile_core::is_allowed_endpoint(&self.endpoint) {
             return Err(ConfigError(
                 "`turnstile.endpoint` has to be an https URL, or http on a loopback address".to_owned(),
             ));
@@ -147,21 +147,6 @@ impl TurnstileConfig {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct ConfigError(pub String);
-
-/// `https` anywhere, or `http` on a loopback address.
-fn is_allowed_endpoint(endpoint: &str) -> bool {
-    let Some((scheme, rest)) = endpoint.split_once("://") else {
-        return false;
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
-    let host = host.rsplit_once(':').map_or(host, |(host, _)| host);
-    match scheme {
-        "https" => !host.is_empty(),
-        "http" => matches!(host, "127.0.0.1" | "::1" | "[::1]" | "localhost"),
-        _ => false,
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -230,28 +215,25 @@ mod tests {
 
     #[test]
     fn the_endpoint_has_to_be_https_or_loopback() {
+        // The rule itself is tested in the core crate. Here: a refused endpoint is a config error
+        // that names the setting, and an accepted one is not.
         for good in [
             "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-            "https://challenges.cloudflare-cn.com/turnstile/v0/siteverify",
             "http://127.0.0.1:8080/siteverify",
             "http://[::1]:8080/siteverify",
-            "http://localhost/siteverify",
-            "http://user:pw@127.0.0.1:8080/x",
         ] {
-            assert!(is_allowed_endpoint(good), "{good}");
+            let config = TurnstileConfig {
+                endpoint: good.to_owned(),
+                ..config()
+            };
+            assert!(config.validate(false).is_ok(), "{good}");
         }
         for bad in [
             "",
             "http://example.com/siteverify",
-            "http://192.168.1.2/siteverify",
             "ftp://127.0.0.1/x",
-            "challenges.cloudflare.com/turnstile/v0/siteverify",
-            "https:///x",
-            "http://127.0.0.1.evil.example/x",
-            "http://evil@localhost.evil.example/x",
             "http://127.0.0.1@evil.example/x",
         ] {
-            assert!(!is_allowed_endpoint(bad), "{bad}");
             let error = TurnstileConfig {
                 endpoint: bad.to_owned(),
                 ..config()
