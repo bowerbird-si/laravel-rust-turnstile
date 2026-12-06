@@ -1,0 +1,5 @@
+w
+data-callback=onSolved
+data-expired-callback=onExpired
+data-error-callback=onError
+data-timeout-callback=onTimeout

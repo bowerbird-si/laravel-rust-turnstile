@@ -1,0 +1,49 @@
+[package]
+name = "laravel-rust-turnstile-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+laravel-rust-turnstile-core = { path = "../crates/laravel-rust-turnstile-core" }
+serde_json = "1"
+url = "2"
+
+[[bin]]
+name = "parse_reply"
+path = "fuzz_targets/parse_reply.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "text_inputs"
+path = "fuzz_targets/text_inputs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "html"
+path = "fuzz_targets/html.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "callback_name"
+path = "fuzz_targets/callback_name.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "endpoint"
+path = "fuzz_targets/endpoint.rs"
+test = false
+doc = false
+bench = false

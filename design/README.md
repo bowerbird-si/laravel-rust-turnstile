@@ -1,7 +1,9 @@
 # Design
 
-Internal notes for maintainers: the spec, decisions, the threat model, plans. Not published on the docs
-site.
+Internal notes for maintainers: the decisions, the threat model and the fuzzing runs. Not published
+on the docs site.
 
 - `decisions/`: one file per decision (`0001-<slug>.md`): context, decision, consequences.
-- `threat-model.md`: required for security-sensitive packages before a release.
+- `threat-model.md`: required for security-sensitive packages before a release. What the package
+  does about each threat, and the evidence for it.
+- `fuzzing.md`: the fuzz targets, one per parser of untrusted input, and the recorded runs.

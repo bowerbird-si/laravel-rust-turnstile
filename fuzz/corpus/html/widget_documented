@@ -1,0 +1,9 @@
+w
+class=a b
+data-action=login
+data-cdata=s
+data-callback=cb
+data-expired-callback=exp
+data-error-callback=err
+data-theme=dark
+data-tabindex=1

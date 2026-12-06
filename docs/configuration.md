@@ -1,0 +1,76 @@
+# Configuration
+
+The `TurnstileConfig` section reads the keys and the request settings from the environment, and checks them at boot.
+
+## Environment variables
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TURNSTILE_SITE_KEY` | unset | The public site key: the widget's `data-sitekey`. |
+| `TURNSTILE_SECRET_KEY` | unset | The secret key sent to Cloudflare. |
+| `TURNSTILE_HOSTNAMES` | empty | Comma-separated hostnames the token must come from. Empty accepts any. Compared without regard to ASCII case. |
+| `TURNSTILE_SEND_REMOTE_IP` | `false` | Send the visitor's address to Cloudflare as `remoteip`. |
+| `TURNSTILE_LOCALE` | `en` | Language of the validation messages: `en` or `ar`. Any other value falls back to English. |
+| `TURNSTILE_TIMEOUT` | 5 seconds | How long one attempt may take. |
+| `TURNSTILE_CONNECT_TIMEOUT` | 3 seconds | How long connecting may take. |
+| `TURNSTILE_TOTAL_TIMEOUT` | 10 seconds | How long the whole verification may take, attempts and waits included. |
+| `TURNSTILE_ATTEMPTS` | 3 | Attempts in total, from 1 to 5. PHP also makes three. |
+
+The timeouts are whole seconds.
+
+### Hostnames
+
+With `TURNSTILE_HOSTNAMES=example.com,www.example.com`, a token whose `hostname` is neither is rejected,
+and so is a pass that carries no `hostname`. A rule that names a hostname with `expect_hostname` uses its
+own list instead ([Validation](validation.md#expectations)).
+
+### The visitor's address
+
+With `TURNSTILE_SEND_REMOTE_IP=true`, the address comes from the framework's `request.ip()`, which has
+applied the trusted proxies. It is left out when the server does not know the peer, and when there is no
+request. It is never read from a raw header. The default is not to send it: Cloudflare uses it only as a
+hint, and it is personal data in some places. A rule can change this for itself with `send_remote_ip`.
+
+## Settings in code
+
+Three settings have no environment variable. Set them in `with_config`:
+
+```rust
+use laravel::Application;
+use laravel_rust_turnstile::{Messages, TurnstileConfig};
+
+let _builder = Application::configure().with_config(|config, _env| {
+    let turnstile = config.section_mut::<TurnstileConfig>();
+    turnstile.retry_delay = std::time::Duration::from_millis(250).into();
+    turnstile.messages = Some(Messages::ar());
+});
+```
+
+- `retry_delay`: how long to wait before another attempt. Default 100 milliseconds, as PHP.
+- `endpoint`: where the request goes. Default `https://challenges.cloudflare.com/turnstile/v0/siteverify`.
+  It must be `https`, or `http` on a loopback address (`127.0.0.1`, `[::1]`, `localhost`) so a local
+  test server can stand in for Cloudflare.
+- `messages`: replaces the validation messages. `None`, the default, uses the locale's.
+
+## Checks at boot
+
+When the application boots, the section is checked:
+
+- `endpoint` is `https`, or `http` on a loopback address.
+- The timeouts are above zero, and `connect_timeout <= timeout <= total_timeout`.
+- `attempts` is between 1 and 5.
+- Each entry of `TURNSTILE_HOSTNAMES` is a hostname with no spaces.
+
+An application that fails a check does not start, and the error names the setting. It never contains a
+key.
+
+## Production
+
+In production (`APP_ENV=production`) two more checks apply:
+
+- `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are both set.
+- Neither is one of Cloudflare's published test keys. A test key passes every token, so it would protect
+  nothing.
+
+Outside production, missing keys are allowed so an application can start without them. Every token then
+fails with `missing-input-secret`, and no request is made.

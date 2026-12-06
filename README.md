@@ -1,15 +1,20 @@
 # laravel-rust-turnstile
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-turnstile/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-turnstile/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](docs/index.md) [![PHP parity: partial](https://img.shields.io/badge/parity-partial%20%C2%B7%20146%20fixtures-yellow?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-turnstile/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-turnstile/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20146%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
 <!-- /kit:badges -->
 
 Rust port of [`ryangjchandler/laravel-cloudflare-turnstile`](https://github.com/ryangjchandler/laravel-cloudflare-turnstile): Cloudflare Turnstile verification, validation rule, testing fakes and view helpers.
+It checks the Cloudflare Turnstile token a form sends, on the server, for applications built on
+[Laravel for Rust](https://github.com/laravel/rust-framework). It renders the widget in a template, sends the
+token to Cloudflare's `siteverify` endpoint, and fails the form's validation when Cloudflare does not pass it.
+`laravel-rust-turnstile-core` has the parts without I/O (the token and reply checks, the messages, the widget
+markup); `laravel-rust-turnstile` adds the config section, the HTTP client, the validation rule, the template
+functions and a test fake, and re-exports the core, so an application depends on it alone.
 
-It aims to produce the same output as the PHP package on Laravel for Rust, and is tested against fixtures
-that PHP itself generates.
+It is tested against fixtures that the PHP package itself generates.
 
-**Status:** in development, not released yet.
+**Status:** in development, not released yet. It is not on crates.io; install it from GitHub.
 
 ## Quick start
 
@@ -19,15 +24,58 @@ laravel-rust-turnstile = { git = "https://github.com/bowerbird-si/laravel-rust-t
 ```
 
 ```rust
-//! Quick start: the README shows this program, and CI builds and runs it.
+use laravel::prelude::*;
+use laravel_rust_turnstile::{Turnstile, TurnstileServiceProvider};
+
+/// The form a visitor submits. The widget writes its token into `cf-turnstile-response`.
+#[laravel::input]
+#[validate(anyone)]
+pub struct ContactForm {
+    #[serde(rename = "cf-turnstile-response")]
+    /// The rule is implicit: a missing, blank or non-string token fails it. `expect_action` checks
+    /// that the token was minted for this form.
+    #[validate(Turnstile::new().expect_action("contact"))]
+    pub turnstile: String,
+    /// What the visitor wrote.
+    #[validate(required, max_length(2000))]
+    pub message: String,
+}
+
+/// The page with the widget. Its template calls `turnstile_scripts()` in the head, to load
+/// Cloudflare's script, and `turnstile_widget()` inside the form, to render the widget with the
+/// configured site key.
+async fn contact() -> laravel::view::View {
+    laravel::view::view("contact", laravel::view::data! { title => "Contact" })
+}
+
+/// The submission. Validation runs the Turnstile rule before the handler is reached.
+async fn submit(Valid(form): Valid<ContactForm>) -> &'static str {
+    // The token has been verified with Cloudflare by the time this runs.
+    let _message = form.message;
+    "Thanks, we have your message."
+}
+
+fn routes(route: &mut laravel::routing::Router) {
+    route.get("/contact", contact);
+    route.post("/contact", submit);
+}
 
 fn main() {
-    println!("laravel-rust-turnstile {}", laravel_rust_turnstile::version());
+    let _builder = laravel::Application::configure()
+        .with_providers(|providers| {
+            providers.add(TurnstileServiceProvider::new());
+        })
+        .with_routing(|routing, _| {
+            routing.web(routes);
+        });
 }
 ```
 
-The same program is [`crates/laravel-rust-turnstile/examples/quickstart.rs`](crates/laravel-rust-turnstile/examples/quickstart.rs);
-CI builds and runs it.
+The same program is [`crates/laravel-rust-turnstile/examples/quickstart.rs`](crates/laravel-rust-turnstile/examples/quickstart.rs).
+CI builds it. It does not run on its own: it needs a Laravel for Rust application to serve the route, a
+`contact.html` template that calls `{{ turnstile_scripts() }}` and `{{ turnstile_widget() }}`, and your
+Cloudflare keys in `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`. [Getting started](docs/getting-started.md)
+walks through each step.
 
 ## PHP parity
 
@@ -36,7 +84,7 @@ Follows [ryangjchandler/laravel-cloudflare-turnstile](https://github.com/ryangjc
 
 | Parity level | Abilities | Covered | Diverged | Planned | PHP fixtures | Last verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| partial | 40 | 0 | 0 | 40 | 146 | 2026-12-04 |
+| full | 40 | 23 | 17 | 0 | 146 | 2026-12-04 |
 
 Fixtures are generated by PHP itself: PHP 8.5, guzzlehttp/guzzle 8.6.2, laravel/framework v13.45.0, orchestra/testbench v11.3.1, phpunit/phpunit 13.4.8, ryangjchandler/laravel-cloudflare-turnstile v3.0.4, spatie/laravel-package-tools 1.93.3.
 
@@ -45,23 +93,86 @@ Every ability is listed in [`parity.toml`](parity.toml), with the tests that cov
 
 ## Differences from PHP
 
-None yet. Every deliberate difference is listed here, with its reason.
+Each deliberate difference, with what PHP does first.
+
+1. **No secret.** PHP throws a `TypeError` when the client is resolved without a secret. Here every token
+   fails with `missing-input-secret`, and no request is made.
+2. **The client's secret.** PHP's `Client::__construct(string $secret)` ignores its argument and reads the
+   config. Here there is no such argument: the configured secret is sent.
+3. **Bad tokens.** PHP sends any string to Cloudflare, empty, with control characters or multibyte bytes
+   included. Here such a token fails locally, and no request is made.
+4. **Reading the reply.** PHP reads a 200 reply loosely: a missing or non-boolean `success`, or a repeated
+   key, gives a failure with no codes. Here a reply counts only when it is an HTTP 200 JSON object of at
+   most 64 KiB, with one boolean `success` and an array of string `error-codes`. Anything else is
+   `internal-error`.
+5. **Redirects.** PHP follows up to five redirects, as a GET, and trusts the reply at the end. Here
+   redirects are not followed.
+6. **Retries.** PHP's `Http::retry(3, 100)` makes three attempts on any non-200 reply, `400` included,
+   with the HTTP client's default timeouts. Here: three attempts within a connect, a per-attempt and a
+   total deadline, only after a transport failure or HTTP 408, 429 or 5xx, with one idempotency key.
+7. **Empty token and the fake.** PHP's fresh `FakeClient` passes an empty token. Here an empty token is
+   checked before the fake is asked, so it fails.
+8. **Fake state.** PHP's `FakeClient::expired()` sets a flag that `pass()` and `fail()` leave on, so
+   `expired()->pass()` still reports expired. Here `pass()`, `fail()` and `expired()` each replace the
+   previous state.
+9. **A failure with no codes.** PHP's rule reports one failure per error code, so a failure with no codes
+   passes validation. Here a failure always rejects, with "An unexpected error occurred." when there is
+   no code.
+10. **Implicit rule.** PHP's rule is skipped for a missing or blank value unless `required` is also given.
+    Here the rule is implicit: a missing or blank token fails it.
+11. **Non-string values.** PHP passes the value to `siteverify(string)` as it is: `null` and arrays throw
+    a `TypeError`, scalars are cast, long strings are sent. Here each is a validation error, and no
+    request is made.
+12. **Several error codes.** PHP reports one message per code. The framework's rule reports one message,
+    so the first code's message is shown.
+13. **Language.** PHP takes the locale from the application, and published vendor translations replace a
+    message. Here `TURNSTILE_LOCALE` picks `en` or `ar`, any other value falls back to English, and a
+    `Messages` value on the rule or in the config replaces the texts.
+14. **The script tag.** PHP prints every attribute on its script tag, a second `src` or an event handler
+    included, and the Blade view can be published and edited. Here a fixed set of attributes is allowed,
+    `src`, `async`, `defer`, `nonce` and `onload` cannot be given twice or replaced, every value is
+    escaped, and the markup comes from the crate.
+15. **The widget.** PHP prints every attribute on the widget `div`, event handlers and a second
+    `data-sitekey` included, and the Blade view can be published and edited. Here a fixed set of
+    attributes is allowed, `data-sitekey` comes from the configuration, and an application that wants
+    other markup writes its own template.
+16. **The widget's `id`.** PHP checks it with `/^[a-zA-Z_][a-zA-Z0-9_]*$/` (a final newline passes) and
+    leaves it off the `div`. Here there is no Livewire script to put it into, so `id` is an ordinary
+    escaped attribute; the pattern is enforced on JavaScript callback names instead.
+17. **Livewire.** With `wire:model`, PHP adds `wire:ignore`, generated callbacks and an inline Livewire
+    `<script>`. Here there is no Livewire, and no script is added.
 
 ## Installation and configuration
 
-See the [guide](docs/index.md).
+The crate is not released yet. Add it from GitHub:
+
+```toml
+[dependencies]
+laravel-rust-turnstile = { git = "https://github.com/bowerbird-si/laravel-rust-turnstile" }
+```
+
+It needs `laravel-rust` 0.2. Set the two keys from the Cloudflare dashboard:
+
+```sh
+TURNSTILE_SITE_KEY=...
+TURNSTILE_SECRET_KEY=...
+```
+
+Register `TurnstileServiceProvider`, as the quick start does. Timeouts, retries, hostnames, the message
+language and the boot checks are in [Configuration](docs/configuration.md); the full [guide](docs/index.md)
+covers the rule, the widget and testing.
 
 ## Compatibility
 
 <!-- kit:compatibility -->
 | Crate | Framework | MSRV |
 | --- | --- | --- |
-| `laravel-rust-turnstile` | none | 1.99 |
+| `laravel-rust-turnstile` | `laravel-rust` 0.2 | 1.99 |
 | `laravel-rust-turnstile-core` | none | 1.99 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-38 tests · 146 PHP fixtures (counted by `kit readme`)
+113 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing
@@ -73,7 +184,8 @@ sure, open an issue first.
 
 ## Credits
 
-Based on [ryangjchandler/laravel-cloudflare-turnstile](https://github.com/ryangjchandler/laravel-cloudflare-turnstile). Its licence notice is in [NOTICE](NOTICE).
+Based on [ryangjchandler/laravel-cloudflare-turnstile](https://github.com/ryangjchandler/laravel-cloudflare-turnstile),
+whose behaviour, messages and tests this port follows. Its licence notice is in [NOTICE](NOTICE).
 
 ## Status and licence
 

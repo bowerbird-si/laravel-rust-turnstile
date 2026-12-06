@@ -2,9 +2,24 @@
 
 Rust port of [`ryangjchandler/laravel-cloudflare-turnstile`](https://github.com/ryangjchandler/laravel-cloudflare-turnstile): Cloudflare Turnstile verification, validation rule, testing fakes and view helpers.
 
+It is for applications built on [Laravel for Rust](https://github.com/laravel/rust-framework). It renders
+Cloudflare's Turnstile widget in a template, checks the token the widget puts in a form with a validation
+rule, and sends that token to Cloudflare's `siteverify` endpoint. A token Cloudflare does not pass fails the
+form's validation, and so does a reply that cannot be read.
+
+The package is not released yet: install it from GitHub, as [Getting started](getting-started.md) shows.
+
 | If you want to… | Read |
 | --- | --- |
-| Install the package and use it for the first time | [Getting started](getting-started.md) |
+| Install the package and protect a first form | [Getting started](getting-started.md) |
+| Set the keys, timeouts, retries, hostnames and message language | [Configuration](configuration.md) |
+| Use the validation rule, its expectations and its messages | [Validation](validation.md) |
+| Render the script tag and the widget in a template | [The widget](the-widget.md) |
+| Test a form without calling Cloudflare | [Testing](testing.md) |
+| Know what is sent to Cloudflare and when a reply counts | [How it works](how-it-works.md) |
 | Find the Rust equivalent of a PHP call | [Migrating from PHP](migrating-from-php.md) |
+
+The [README](https://github.com/bowerbird-si/laravel-rust-turnstile#differences-from-php) lists every
+deliberate difference from the PHP package.
 
 Community package, not affiliated with Laravel.
