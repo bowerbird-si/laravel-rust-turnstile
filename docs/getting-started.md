@@ -4,12 +4,12 @@ This page adds Turnstile to one form: install the crate, set the keys, render th
 
 ## Install
 
-The crate is not released yet, so it is not on crates.io. Add it from GitHub, next to the framework:
+Add it from crates.io, next to the framework:
 
 ```toml
 [dependencies]
 laravel-rust = "0.2"
-laravel-rust-turnstile = { git = "https://github.com/bowerbird-si/laravel-rust-turnstile" }
+laravel-rust-turnstile = "0.1"
 ```
 
 `laravel-rust-turnstile` re-exports everything from `laravel-rust-turnstile-core`, so this is the only

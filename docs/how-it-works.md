@@ -66,29 +66,5 @@ occurred.", and so does a pass whose `hostname`, `action` or `cdata` does not ma
 
 ## Security
 
-What the package does:
-
-- The secret key is not shown in `Debug` output and has no `Display`. It never appears in the package's
-  log output, in an error or in markup. A secret that is not a usable key stops the application at boot with
-  an error that names the variable, not the key.
-- The package logs why an attempt failed, as a fixed word or number. A rejection is logged with its kind
-  and the error codes Cloudflare documents. It logs no byte of a reply, no token, no `cdata` and not the
-  action a rule expects.
-- The `cf-turnstile-response` field is not flashed back with old input when a form fails.
-- The endpoint must be `https`, or `http` on a loopback address for a local test server.
-- In production the application does not start without both keys, or with one of Cloudflare's test
-  keys, which pass every token.
-- The test fake installs only in the testing environment, `APP_ENV=testing`.
-- The rule is implicit, so leaving out `required` does not let a form through without a token.
-- The visitor's address comes from the framework's `request.ip()`, after the trusted proxies, and is
-  never read from a raw header.
-- In the template functions, a fixed set of attributes is allowed, every value is escaped, and callback
-  names must be plain function names ([The widget](the-widget.md)).
-
-Turnstile is one gate in front of a form. It does not replace rate limiting, and it does not make a
-one-time operation idempotent: Cloudflare states that validations submitted close together may both pass
-before word of the first has spread.
-
-The threat model is in the repository, in
+[Security](security.md) lists what the package guarantees, what it never does with the secret key, and what it leaves to the application. The threat model is in the repository, in
 [`design/threat-model.md`](https://github.com/bowerbird-si/laravel-rust-turnstile/blob/main/design/threat-model.md).
-Report a vulnerability privately, as the repository's security policy says.

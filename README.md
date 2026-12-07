@@ -1,7 +1,7 @@
 # laravel-rust-turnstile
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-turnstile/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-turnstile/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20146%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-turnstile/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-turnstile/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/laravel-rust-turnstile?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/laravel-rust-turnstile) [![docs.rs](https://img.shields.io/docsrs/laravel-rust-turnstile?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/laravel-rust-turnstile) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20146%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
 <!-- /kit:badges -->
 
 Rust port of [`ryangjchandler/laravel-cloudflare-turnstile`](https://github.com/ryangjchandler/laravel-cloudflare-turnstile): Cloudflare Turnstile verification, validation rule, testing fakes and view helpers.
@@ -14,13 +14,13 @@ functions and a test fake, and re-exports the core, so an application depends on
 
 It is tested against fixtures that the PHP package itself generates.
 
-**Status:** in development, not released yet. It is not on crates.io; install it from GitHub.
+**Status:** alpha, the first release. It is on crates.io as `laravel-rust-turnstile`.
 
 ## Quick start
 
 ```toml
 [dependencies]
-laravel-rust-turnstile = { git = "https://github.com/bowerbird-si/laravel-rust-turnstile" }
+laravel-rust-turnstile = "0.1"
 ```
 
 ```rust
@@ -161,11 +161,12 @@ Each difference, one per diverged ability in [`parity.toml`](parity.toml), in th
 
 ## Installation and configuration
 
-The crate is not released yet. Add it from GitHub:
+The crate is on crates.io. Add it next to the framework:
 
 ```toml
 [dependencies]
-laravel-rust-turnstile = { git = "https://github.com/bowerbird-si/laravel-rust-turnstile" }
+laravel-rust = "0.2"
+laravel-rust-turnstile = "0.1"
 ```
 
 It needs `laravel-rust` 0.2. Set the two keys from the Cloudflare dashboard:
@@ -189,7 +190,7 @@ covers the rule, the widget and testing.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-132 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
+135 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

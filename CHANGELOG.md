@@ -6,6 +6,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-07
+
 ### Added
 
 - `laravel-rust-turnstile-core`: the token and reply checks, the messages and the widget markup, with no I/O.

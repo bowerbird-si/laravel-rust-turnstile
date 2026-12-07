@@ -7,7 +7,7 @@ Cloudflare's Turnstile widget in a template, checks the token the widget puts in
 rule, and sends that token to Cloudflare's `siteverify` endpoint. A token Cloudflare does not pass fails the
 form's validation, and so does a reply that cannot be read.
 
-The package is not released yet: install it from GitHub, as [Getting started](getting-started.md) shows.
+The package is on crates.io as `laravel-rust-turnstile`. [Getting started](getting-started.md) shows how to add it to an application.
 
 | If you want to… | Read |
 | --- | --- |
@@ -18,6 +18,9 @@ The package is not released yet: install it from GitHub, as [Getting started](ge
 | Test a form without calling Cloudflare | [Testing](testing.md) |
 | Know what is sent to Cloudflare and when a reply counts | [How it works](how-it-works.md) |
 | Find the Rust equivalent of a PHP call | [Migrating from PHP](migrating-from-php.md) |
+| Follow a recipe: a JSON endpoint, a field of your own, a check outside a form | [Cookbook](cookbook.md) |
+| Fix a failure: a message on a form, an application that does not start, a template error | [Troubleshooting](troubleshooting.md) |
+| Know what the package guarantees, and what it leaves to the application | [Security](security.md) |
 
 The [README](https://github.com/bowerbird-si/laravel-rust-turnstile#differences-from-php) lists every
 difference from the PHP package, one per ability that diverges in its parity matrix.

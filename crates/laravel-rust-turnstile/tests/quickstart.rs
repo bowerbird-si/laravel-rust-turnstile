@@ -264,6 +264,7 @@ async fn the_token_stays_out_of_the_old_input() {
         "contact",
         &template,
         Some(Box::new(every_route)),
+        support::Group::Web,
         |builder| {
             builder.with_errors(|errors, _config| {
                 errors.dont_flash(["captcha"]);

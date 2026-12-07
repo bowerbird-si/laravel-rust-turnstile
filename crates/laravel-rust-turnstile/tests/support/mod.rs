@@ -42,8 +42,17 @@ pub fn app_at(server: &Server, vars: &[(&str, &str)], template: &str) -> Applica
     application(Some(server.endpoint()), vars, "probe", template, None)
 }
 
-/// What adds a test's routes to the web group.
+/// What adds a test's routes to a route group.
 pub type Routes = Box<dyn FnOnce(&mut Router)>;
+
+/// The group a test's routes go to.
+#[derive(Debug, Clone, Copy)]
+pub enum Group {
+    /// Browser pages and forms.
+    Web,
+    /// An API, with no session and no CSRF check.
+    Api,
+}
 
 /// An application with the provider, the variables `vars`, one view named `view` whose text is
 /// `template`, and the routes `routes` adds to the web group. Its verification goes to `endpoint`
@@ -55,17 +64,34 @@ pub fn application(
     template: &str,
     routes: Option<Routes>,
 ) -> Application {
-    application_configured(endpoint, vars, view, template, routes, |builder| builder)
+    routed(endpoint, vars, view, template, routes, Group::Web)
+}
+
+/// [`application`](application), with the routes in another group.
+pub fn routed(
+    endpoint: Option<&str>,
+    vars: &[(&str, &str)],
+    view: &str,
+    template: &str,
+    routes: Option<Routes>,
+    group: Group,
+) -> Application {
+    application_configured(endpoint, vars, view, template, routes, group, |builder| builder)
 }
 
 /// [`application`](application), after `configure` has had the builder: for a setting a test adds
 /// to the application itself, such as a field it keeps out of the old input.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each argument names one thing a test sets"
+)]
 pub fn application_configured(
     endpoint: Option<&str>,
     vars: &[(&str, &str)],
     view: &str,
     template: &str,
     routes: Option<Routes>,
+    group: Group,
     configure: impl FnOnce(ApplicationBuilder) -> ApplicationBuilder,
 ) -> Application {
     let root = std::env::temp_dir().join(format!(
@@ -74,7 +100,7 @@ pub fn application_configured(
         COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     write_view(&root, view, template);
-    configure(builder(endpoint, vars, routes, &root)).create()
+    configure(builder(endpoint, vars, routes, group, &root)).create()
 }
 
 static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -83,6 +109,7 @@ fn builder(
     endpoint: Option<&str>,
     vars: &[(&str, &str)],
     routes: Option<Routes>,
+    group: Group,
     root: &Path,
 ) -> ApplicationBuilder {
     let endpoint = endpoint.map(str::to_owned);
@@ -105,11 +132,14 @@ fn builder(
         .with_providers(|providers| {
             providers.add(TurnstileServiceProvider::new());
         });
-    match routes {
-        Some(routes) => builder.with_routing(move |routing, _config| {
+    match (routes, group) {
+        (Some(routes), Group::Web) => builder.with_routing(move |routing, _config| {
             routing.web(routes);
         }),
-        None => builder,
+        (Some(routes), Group::Api) => builder.with_routing(move |routing, _config| {
+            routing.api(routes);
+        }),
+        (None, _) => builder,
     }
 }
 
