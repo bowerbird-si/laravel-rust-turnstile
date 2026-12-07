@@ -13,9 +13,10 @@ let fake = testing::fake().await?;             // every token passes
 Then post your form with `DUMMY_TOKEN` in `cf-turnstile-response`. The fake replaces what the client would
 send to Cloudflare. PHP: `Turnstile::fake()`.
 
-The fake refuses to install in production (`APP_ENV=production`, the default when the variable is
-unset). A fake passes every token, so a call left in a route would open the form to everyone. A test
-suite sets `APP_ENV=testing`. PHP's fake can be installed anywhere.
+The fake installs only in the testing environment, `APP_ENV=testing`. Any other name is refused, with an
+error that says so: `production`, which is the default when the variable is unset, and also `staging`,
+`local` or a misspelt name. A fake passes every token, so a call left in a route would open the form to
+everyone. PHP's fake can be installed anywhere.
 
 It has one state at a time. Each of these replaces the previous one:
 
@@ -27,23 +28,28 @@ It has one state at a time. Each of these replaces the previous one:
 | `fake.fail_with(["bad-request", "internal-error"])` | fails with these codes. |
 | `fake.respond_with(response)` | gets this exact reply. |
 
-`respond_with` takes a `SiteverifyResponse`, read from the JSON Cloudflare would send:
+`respond_with` takes a `SiteverifyResponse`, read from the JSON Cloudflare would send. Keep the handle the
+first call returns, and call the next method on it:
 
 ```rust
-use laravel_rust_turnstile::{testing, SiteverifyResponse};
+use laravel_rust_turnstile::{SiteverifyResponse, testing};
 
+let fake = testing::fake().await?;
 let response = SiteverifyResponse::parse(200, br#"{"success":true,"action":"login"}"#)
     .expect("a well-formed reply");
-testing::fake().await?.respond_with(response);
+fake.respond_with(response);
 ```
+
+The fake is not removed when the handle is dropped: each test's application has its own client.
 
 To check what was verified:
 
 ```rust
 fake.assert_verified_times(1);
-fake.assert_nothing_verified();
 let tokens: Vec<String> = fake.verified();
 ```
+
+`fake.assert_nothing_verified()` is the same check for zero tokens.
 
 `testing::restore().await?` removes the fake, so requests go to Cloudflare again.
 
@@ -62,17 +68,25 @@ let tokens: Vec<String> = fake.verified();
 `DUMMY_TOKEN` is `"XXXX.DUMMY.TOKEN.XXXX"`, the token Cloudflare's test site keys produce. Post it in tests.
 PHP: `Turnstile::dummy()`.
 
-## The framework's HTTP fake
+## A local server in Cloudflare's place
 
-The request goes through the framework's HTTP client, so `laravel::http::client::fake()` works too. Use it
-to test what your application does with a reply the package's fake cannot make:
+The request goes on an HTTP client of the package's own, so the framework's HTTP fake,
+`laravel::http::client::fake()`, does not see it. To test what your application does with a reply the fake
+cannot make, such as a status that is not 200 or a reply that never finishes, run a server on a loopback
+address in the test and point `turnstile.endpoint` at it:
 
 ```rust
-laravel::http::client::fake()
-    .with("challenges.cloudflare.com/*", serde_json::json!({ "success": true }));
+use laravel::Application;
+use laravel_rust_turnstile::TurnstileConfig;
+
+let _builder = Application::configure().with_config(|config, _env| {
+    config.section_mut::<TurnstileConfig>().endpoint = "http://127.0.0.1:8089/siteverify".to_owned();
+});
 ```
 
-Use made-up keys in such a test. That fake records the requests it answers, secret included.
+The endpoint has to be `https`, or `http` on a loopback address, so the test does not send its secret
+anywhere else. The package's own tests have such a server in
+`crates/laravel-rust-turnstile/tests/support/server.rs`, which you can copy.
 
 ## Cloudflare's test keys
 

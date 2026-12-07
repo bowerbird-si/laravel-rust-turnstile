@@ -139,8 +139,8 @@ match client.verify(token, &Expectations::new().action("login")).await {
 ```
 
 - `siteverify_with(request)` and `verify_with(request, &expectations)` take a `SiteverifyRequest` built by
-  hand: `SiteverifyRequest::new(token)?`, then `.with_remote_ip(ip)` or `.with_idempotency_key(key)?` (at
-  most 36 bytes).
+  hand: `SiteverifyRequest::new(token)?`, then `.with_remote_ip(ip)` or `.with_idempotency_key(key)?`, where
+  `key` is a UUID in its hyphenated form, as Cloudflare asks.
 - `verify` and `verify_with` apply `TURNSTILE_HOSTNAMES` too, unless the expectations name a hostname.
 - A `SiteverifyResponse` has `is_success()`, `error_codes()`, `hostname()`, `action()`, `cdata()`,
   `challenge_ts()` and `metadata()`.
@@ -148,5 +148,22 @@ match client.verify(token, &Expectations::new().action("login")).await {
   `InvalidInputResponse`, `BadRequest`, `TimeoutOrDuplicate`, `InternalError` and `Unknown(String)`.
   `as_str()` gives the code Cloudflare sends.
 
-These calls must run inside an application: a request, a command or `Application::scope`. Outside one the
-framework's HTTP client panics. The validation rule always runs inside a request.
+`laravel::resolve` needs an application: a request, a command or `Application::scope`. A `TurnstileClient`
+you already hold does not: `siteverify` needs only an async runtime, so a command or a queue job can call
+it. The validation rule always runs inside a request.
+
+## Old input
+
+A form that fails validation flashes its input back, for the next page to show again. The provider
+registers `cf-turnstile-response`, the field the widget fills, with `dont_flash`, so the token is not among
+it. A form that reads the token from another field, or from a nested path, registers that path too:
+
+```rust
+use laravel::Application;
+
+let _builder = Application::configure().with_errors(|errors, _config| {
+    errors.dont_flash(["contact.captcha"]);
+});
+```
+
+Without it that field is flashed back like any other.

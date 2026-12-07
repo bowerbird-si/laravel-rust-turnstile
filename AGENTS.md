@@ -1,6 +1,6 @@
 # laravel-rust-turnstile
 
-TODO: one sentence on what laravel-rust-turnstile does.
+Laravel for Rust package that verifies Cloudflare Turnstile tokens on the server: a validation rule, the widget's template functions, a config section and a test fake, ported from ryangjchandler/laravel-cloudflare-turnstile.
 
 This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/1f7f588764c914e6abf4422ffcd0aca848cf0b9d/STANDARDS.md)
 at the kit commit pinned in `kit.toml`. The skills in `.agents/skills/` teach the workflows; read the

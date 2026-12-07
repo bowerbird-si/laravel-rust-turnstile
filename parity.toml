@@ -40,8 +40,9 @@ verified = 2026-12-04
 [[ability]]
 id = "config.site-key"
 upstream = "config('services.turnstile.key') / TURNSTILE_SITE_KEY and absent default"
-status = "covered"
+status = "diverged"
 core = true
+reason = "With no site key configured, the widget renders an empty data-sitekey attribute. The port's turnstile_widget() is a template error that names TURNSTILE_SITE_KEY: an empty attribute would show a visitor a widget that cannot work."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::the_site_key_is_read_from_the_environment",
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_widget_without_a_site_key_is_an_error",
@@ -64,8 +65,9 @@ tests = [
 [[ability]]
 id = "client.interface"
 upstream = "Contracts\\ClientInterface replaceable scoped binding"
-status = "covered"
+status = "diverged"
 core = false
+reason = "ClientInterface is a contract with one method and one constant, bound as a scoped instance: a new one in each scope. The port has one TurnstileClient per application, the same instance for the application's life, with its methods on the type and DUMMY_TOKEN on the crate."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_client_is_one_scoped_service_named_by_the_interface",
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_service_takes_a_token_as_the_interface_does",
@@ -103,7 +105,6 @@ reason = "Any string is forwarded as the response field, including control chara
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::the_request_is_the_form_php_sends",
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::an_empty_or_special_token_needs_no_request",
-  "crates/laravel-rust-turnstile/tests/http_server.rs::nothing_is_sent_for_a_token_that_fails_its_checks",
   "crates/laravel-rust-turnstile-core/src/request.rs::form_has_secret_and_response_in_that_order",
   "conformance/fixtures/siteverify.json#siteverify_success_minimal",
   "conformance/fixtures/siteverify.json#siteverify_unicode_token",
@@ -159,11 +160,11 @@ id = "client.siteverify.malformed-body"
 upstream = "Client::siteverify() HTTP 200 malformed JSON, oversized body, or non-array error-codes"
 status = "diverged"
 core = true
-reason = "A 200 body whose success flag is missing, not a boolean, or beside a repeated key gives a failure with no codes. The port fails closed with internal-error unless the reply is an HTTP 200 JSON object with one boolean success key and an array of string error-codes, within 64 KiB."
+reason = "A 200 body is read loosely: a success flag that is missing or not a boolean, or a repeated key, gives a failure with no codes. The port fails closed with internal-error unless the reply is an HTTP 200 JSON object of at most 64 KiB with one boolean success key, no key repeated at any depth, and an array of string error-codes."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_reply_that_is_not_read_fails_closed_after_one_request",
   "crates/laravel-rust-turnstile/tests/conformance.rs::raw_bodies_are_read_strictly",
-  "crates/laravel-rust-turnstile/tests/http_server.rs::a_reply_over_the_cap_fails",
+  "crates/laravel-rust-turnstile/tests/http_server.rs::a_reply_over_the_cap_ends_at_the_cap",
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::a_reply_over_the_cap_is_not_read_as_a_pass",
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_content_type_does_not_decide",
   "conformance/fixtures/siteverify.json#siteverify_malformed_json",
@@ -179,7 +180,7 @@ core = true
 reason = "A non-200 reply and a transport failure give internal-error, as in PHP. Redirects are followed there, up to five hops and as a GET, and the reply at the end of the chain is trusted; the port never follows one."
 tests = [
   "crates/laravel-rust-turnstile/tests/http_server.rs::a_truncated_connection_fails",
-  "crates/laravel-rust-turnstile/tests/http_server.rs::a_stalled_body_fails_within_the_total_timeout",
+  "crates/laravel-rust-turnstile/tests/http_server.rs::a_stalled_body_ends_at_its_budget_not_when_the_server_does",
   "crates/laravel-rust-turnstile/tests/http_server.rs::a_redirect_is_not_followed",
   "crates/laravel-rust-turnstile/tests/conformance.rs::exhausted_attempts_fail_closed",
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_non_200_reply_is_not_a_verdict",
@@ -193,11 +194,11 @@ id = "client.siteverify.retry"
 upstream = "Client::siteverify() Http::retry(3, 100) retry and timeout policy"
 status = "diverged"
 core = true
-reason = "Http::retry(3, 100) makes three attempts on any non-200 reply, 400 included, with the HTTP client's default timeouts. The port makes three attempts within connect, per-attempt and total deadlines, retries only transport errors and HTTP 408, 429 and 5xx, and shares one idempotency key."
+reason = "Http::retry(3, 100) makes three attempts on any non-200 reply, 400 included, with the HTTP client's default timeouts. The port makes at most TURNSTILE_ATTEMPTS attempts, one request each, within connect, per-attempt and total deadlines, retries only transport failures and HTTP 408, 429 and 5xx, and shares one idempotency key, a UUID."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::only_transient_failures_are_retried_with_one_idempotency_key",
   "crates/laravel-rust-turnstile/tests/conformance.rs::exhausted_attempts_fail_closed",
-  "crates/laravel-rust-turnstile/tests/http_server.rs::a_stalled_body_fails_within_the_total_timeout",
+  "crates/laravel-rust-turnstile/tests/http_server.rs::a_stalled_body_ends_at_its_budget_not_when_the_server_does",
   "conformance/fixtures/siteverify.json#siteverify_http_408_then_200",
   "conformance/fixtures/siteverify.json#siteverify_http_400",
   "conformance/fixtures/siteverify.json#siteverify_http_500_exhausted",
@@ -217,8 +218,9 @@ tests = [
 [[ability]]
 id = "response.construct"
 upstream = "SiteverifyResponse::__construct, $success, and $errorCodes"
-status = "covered"
+status = "diverged"
 core = true
+reason = "The response has a public constructor, (bool $success, array $errorCodes), and public readonly success and errorCodes. The port has no public constructor or public fields: a response is read from the wire by parse, or made by success(), failure() or unclaimed_pass(), and read through is_success() and error_codes()."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_response_shape_is_php_s",
   "conformance/fixtures/client.json#response_construct_public_fields",
@@ -263,10 +265,10 @@ id = "testing.fake.default"
 upstream = "Turnstile::fake() / FakeClient default passing state"
 status = "diverged"
 core = true
-reason = "A fresh FakeClient passes an empty token too, and PHP's fake can be installed in production. The port's fake passes, but an empty token is checked before the fake is asked, so that one fails; and it refuses to install in production."
+reason = "A fresh FakeClient passes an empty token too, and PHP's fake can be installed anywhere. The port's fake passes, but an empty token is checked before the fake is asked, so that one fails; and it installs only with APP_ENV=testing."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_fresh_fake_passes_any_valid_token",
-  "crates/laravel-rust-turnstile/tests/conformance.rs::the_fake_refuses_to_install_in_production",
+  "crates/laravel-rust-turnstile/tests/conformance.rs::the_fake_refuses_to_install_outside_the_testing_environment",
   "conformance/fixtures/fake.json#fake_default_pass",
   "conformance/fixtures/fake.json#fake_default_pass_empty_token",
 ]
@@ -461,13 +463,13 @@ id = "view.scripts.attributes"
 upstream = "<x-turnstile.scripts> passthrough attributes and CSP nonce"
 status = "diverged"
 core = false
-reason = "Every attribute is rendered on the script tag, a second src or an event handler included, and an application can publish and edit the package's Blade view. The port allows a fixed set, reserves src, async, defer, nonce and onload, escapes all values, and renders from builders."
+reason = "Every attribute is rendered on the script tag, a second src or an event handler included, an application can publish and edit the package's Blade view, and an onload attribute is printed as given. The port allows a fixed set, reserves src, async, defer, nonce and onload, escapes all values, renders from builders, and puts a load callback into the script's address as Cloudflare's own parameter."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::attributes_the_builders_refuse_are_template_errors",
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_nonce_reaches_the_script_tag",
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_view_details_match_php",
   "crates/laravel-rust-turnstile-core/src/html.rs::the_script_tag_keeps_its_own_attributes",
-  "crates/laravel-rust-turnstile-core/src/html.rs::onload_and_nonce_are_rendered_once",
+  "crates/laravel-rust-turnstile-core/src/html.rs::a_load_callback_goes_into_the_scripts_address",
   "conformance/fixtures/views.json#view_scripts_duplicate_src",
   "conformance/fixtures/views.json#view_scripts_published_view_override",
 ]
@@ -545,8 +547,9 @@ reason = "With wire:model, emits wire:ignore, generated callbacks and an inline 
 [[ability]]
 id = "provider.registration"
 upstream = "LaravelCloudflareTurnstileServiceProvider package registration and boot hooks"
-status = "covered"
+status = "diverged"
 core = true
+reason = "The provider merges a config file, publishes the views and the translations for editing, binds ClientInterface as a scoped instance and registers two Blade components. The port reads its settings from the environment, registers one client per application, the template functions and the token field's dont_flash, and has nothing to publish: the markup is code, and a Messages value replaces the texts."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_client_is_one_scoped_service_named_by_the_interface",
   "crates/laravel-rust-turnstile/tests/conformance.rs::the_site_key_is_read_from_the_environment",

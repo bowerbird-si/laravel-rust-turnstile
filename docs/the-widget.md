@@ -31,27 +31,42 @@ out:
 {{ turnstile_scripts(nonce=none) }}
 ```
 
+Giving `nonce` at all, even as `none`, keeps the request's nonce off the tag.
+
 ### Load callback
 
-To run a function once the script has loaded, name it. The name has to be a plain function name,
-as for the widget's callback attributes below:
+To run a function once the script has loaded, name it:
 
 ```html
 {{ turnstile_scripts(onload="initWidget") }}
 ```
 
-## The widget
-
-Put it inside the form:
+It renders:
 
 ```html
-{{ turnstile_widget() }}
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=initWidget" async defer></script>
 ```
 
-It renders the widget with the configured site key:
+The name goes into the script's address, as Cloudflare's own load-callback parameter. Nothing is put on the
+tag itself, so a Content Security Policy that forbids inline event handlers does not block it. The address
+is read as JavaScript, so the name has to be a plain function name, matching `^[A-Za-z_][A-Za-z0-9_]*$`;
+anything else is a template error. Define the function in a script that comes before the tag: the tag is
+`async`, so it runs as soon as it has loaded.
+
+PHP prints an `onload` attribute instead, which names a function and calls nothing.
+
+## The widget
+
+Put it inside the form, with the action the rule expects:
 
 ```html
-<div data-sitekey="…" class="cf-turnstile"></div>
+{{ turnstile_widget(data_action="contact") }}
+```
+
+It renders the widget with the configured site key and the attribute:
+
+```html
+<div data-sitekey="…" class="cf-turnstile" data-action="contact"></div>
 ```
 
 It is a template error when no site key is configured (`TURNSTILE_SITE_KEY`). PHP: `<x-turnstile />`.
@@ -70,17 +85,39 @@ renders
 <div data-sitekey="…" class="cf-turnstile extra-class" data-theme="dark" data-tabindex="1"></div>
 ```
 
-More of them, in one call:
+A name a keyword cannot spell goes in a mapping, `attrs={..}`, whose names are used exactly as they are
+written:
+
+```html
+{{ turnstile_widget(attrs={"data-theme": "dark", "aria-label": "Human check"}, data_size="compact") }}
+```
+
+renders
+
+```html
+<div data-sitekey="…" class="cf-turnstile" data-theme="dark" aria-label="Human check" data-size="compact"></div>
+```
+
+The mapping can also be the one positional argument: `{{ turnstile_widget({"data-theme": "dark"}) }}`. It is
+a template error to give it in both ways, to give something that is not a mapping, or to give one attribute
+twice, as in `attrs={"data-theme": "a"}, data_theme="b"`.
+
+One rule for the values, on both tags:
+
+- `true` gives an attribute with no value: `{{ turnstile_scripts(crossorigin=true) }}` renders `crossorigin`
+  on its own.
+- `false`, `none` and undefined leave the attribute out.
+- `nonce`, `onload`, `class` and the callback attributes take a value or a name, so `true` is a template
+  error on them.
+- Every value is escaped.
+
+More attributes, in one call:
 
 ```html
 {{ turnstile_widget(data_action="login", data_cdata="…", data_callback="onSolved", data_expired_callback="onExpired", data_error_callback="onError", id="my_widget", aria_label="Human check") }}
 ```
 
-- `class` is added after `cf-turnstile`.
-- A name a keyword cannot spell goes in a mapping: `{{ turnstile_widget(attrs={"data-x": "value"}) }}`.
-  Names in `attrs` are used as they are, so `_` stays `_` there.
-- `true` gives an attribute with no value; `false` and `none` leave it out.
-- Every value is escaped.
+`class` is added after `cf-turnstile`.
 
 The `data-*` attributes are Cloudflare's widget settings: `data-theme`, `data-action`, `data-cdata`,
 `data-size`, `data-language` and the others in
@@ -116,6 +153,7 @@ Anything else is a template error:
 - an `onload` on the script tag whose value is not a plain function name;
 - `class` on the script tag;
 - `data-sitekey` on the widget, which would replace the configured one;
+- a callback attribute with no value, as it would name no function;
 - the same attribute twice;
 - a name with uppercase letters or anything other than lowercase ASCII letters, digits, `-` and `_`.
 

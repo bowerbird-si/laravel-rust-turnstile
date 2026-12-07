@@ -45,7 +45,8 @@ functions, and keeps the token field out of the old input a failed form flashes 
 
 ## Add the widget to a template
 
-In the page's `<head>`, load Cloudflare's script. Inside the form, render the widget:
+In the page's `<head>`, load Cloudflare's script. Inside the form, render the widget with the action
+the rule below expects, and the framework's CSRF field:
 
 ```html
 <head>
@@ -53,16 +54,19 @@ In the page's `<head>`, load Cloudflare's script. Inside the form, render the wi
 </head>
 <body>
     <form method="post" action="/contact">
+        {{ csrf_field() }}
         <textarea name="message"></textarea>
-        {{ turnstile_widget() }}
+        {{ turnstile_widget(data_action="contact") }}
         <button>Send</button>
     </form>
 </body>
 ```
 
-`turnstile_widget()` renders `<div data-sitekey="…" class="cf-turnstile"></div>` with the configured site
-key. When the visitor solves the challenge, Cloudflare's script puts a token into a hidden
-`cf-turnstile-response` field of the form. [The widget](the-widget.md) has the options.
+`turnstile_widget()` renders `<div data-sitekey="…" class="cf-turnstile" data-action="contact"></div>`: the
+configured site key and the action, as Cloudflare's `data-action`. A template's keyword cannot contain
+`-`, so `data_action` writes `data-action`. When the visitor solves the challenge, Cloudflare's script puts
+a token into a hidden `cf-turnstile-response` field of the form. [The widget](the-widget.md) has the
+other options.
 
 ## Validate the token
 

@@ -7,7 +7,7 @@ The `TurnstileConfig` section reads the keys and the request settings from the e
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `TURNSTILE_SITE_KEY` | unset | The public site key: the widget's `data-sitekey`. |
-| `TURNSTILE_SECRET_KEY` | unset | The secret key sent to Cloudflare. |
+| `TURNSTILE_SECRET_KEY` | unset | The secret key sent to Cloudflare. It has to be 1 to 256 bytes of printable ASCII, without spaces. |
 | `TURNSTILE_HOSTNAMES` | empty | Comma-separated hostnames the token must come from. Empty accepts any. Compared without regard to ASCII case. |
 | `TURNSTILE_SEND_REMOTE_IP` | `false` | Send the visitor's address to Cloudflare as `remoteip`. |
 | `TURNSTILE_LOCALE` | `en` | Language of the validation messages: `en` or `ar`. Any other value falls back to English. |
@@ -18,11 +18,21 @@ The `TurnstileConfig` section reads the keys and the request settings from the e
 
 The timeouts are whole seconds.
 
+### The secret key
+
+A secret that is set but is not a usable key, because it has a space in it, a line break or a character
+outside printable ASCII, stops the application at boot. The error names the variable and says the key is
+not usable. It never prints the key, nor does any other error or the `Debug` output of the configuration.
+
 ### Hostnames
 
 With `TURNSTILE_HOSTNAMES=example.com,www.example.com`, a token whose `hostname` is neither is rejected,
 and so is a pass that carries no `hostname`. A rule that names a hostname with `expect_hostname` uses its
 own list instead ([Validation](validation.md#expectations)).
+
+Leave the variable unset to accept any hostname. A value made of commas and spaces alone, such as `,`, gives
+no hostname, and the application refuses to start with it: it would read as "any hostname", which is not
+what such a setting means to say.
 
 ### The visitor's address
 
@@ -49,7 +59,8 @@ let _builder = Application::configure().with_config(|config, _env| {
 - `retry_delay`: how long to wait before another attempt. Default 100 milliseconds, as PHP.
 - `endpoint`: where the request goes. Default `https://challenges.cloudflare.com/turnstile/v0/siteverify`.
   It must be `https`, or `http` on a loopback address (`127.0.0.1`, `[::1]`, `localhost`) so a local
-  test server can stand in for Cloudflare.
+  test server can stand in for Cloudflare. A loopback endpoint ignores the proxy settings of the
+  environment.
 - `messages`: replaces the validation messages. `None`, the default, uses the locale's.
 
 ## Checks at boot
@@ -57,12 +68,15 @@ let _builder = Application::configure().with_config(|config, _env| {
 When the application boots, the section is checked:
 
 - `endpoint` is `https`, or `http` on a loopback address.
-- The timeouts are above zero, and `connect_timeout <= timeout <= total_timeout`.
+- The timeouts are above zero, `connect_timeout <= timeout <= total_timeout`, and no longer than a clock
+  can count to.
 - `attempts` is between 1 and 5.
 - Each entry of `TURNSTILE_HOSTNAMES` is a hostname with no spaces.
+- `TURNSTILE_SECRET_KEY`, when it is set, is a usable key.
 
 An application that fails a check does not start, and the error names the setting. It never contains a
-key.
+key. `TurnstileClient::new` makes the same checks, so a client built by hand cannot send the secret to an
+endpoint these refuse.
 
 ## Production
 

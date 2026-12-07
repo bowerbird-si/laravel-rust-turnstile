@@ -8,4 +8,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
-- The package scaffold.
+- `laravel-rust-turnstile-core`: the token and reply checks, the messages and the widget markup, with no I/O.
+- `laravel-rust-turnstile`: the config section, the client, the validation rule, the template functions and a test fake, for Laravel for Rust.
+- A verification on an HTTP client of the package's own. It is bounded by a connect, a per-attempt and a total deadline, retried only after a transport failure or HTTP 408, 429 or a 5xx, and it carries one idempotency key.
+- A strict reading of Cloudflare's reply: status 200, at most 64 KiB, one JSON object with no repeated key at any depth, and a boolean `success`. Anything else fails closed.
+- Template functions with an allowlist of attributes, escaped values, an `attrs={..}` mapping, and a load callback through Cloudflare's own `onload` parameter.
+- Checks of the settings at boot, and of the keys in production. A secret that is set but unusable stops the application, and the error never prints the key.
+- 146 fixtures that the PHP package generates, which the package is tested against, and a local server that stands in for Cloudflare in its tests.

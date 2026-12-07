@@ -19,6 +19,10 @@ per verification and reused by its retries.
 - A request handler waits a known time at most for Cloudflare.
 - A permanent 4xx is not retried: it cannot succeed on a second try.
 - A retry after a timeout is not reported as a reused token.
+- A key the caller gives is sent on every attempt as it is. It has to be a UUID, which is what
+  Cloudflare asks for; one made here is too.
+- A span of time no clock can count to is refused at boot. If one reaches a verification, its
+  deadline is now, so the token fails instead of the process panicking.
 - The first version only checked the deadline before starting an attempt, so an attempt that began
   just before it ran a full `timeout` past it. `the_total_deadline_caps_the_whole_verification`
   covers that.

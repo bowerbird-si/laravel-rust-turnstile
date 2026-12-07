@@ -20,6 +20,6 @@ The package is not released yet: install it from GitHub, as [Getting started](ge
 | Find the Rust equivalent of a PHP call | [Migrating from PHP](migrating-from-php.md) |
 
 The [README](https://github.com/bowerbird-si/laravel-rust-turnstile#differences-from-php) lists every
-deliberate difference from the PHP package.
+difference from the PHP package, one per ability that diverges in its parity matrix.
 
 Community package, not affiliated with Laravel.
