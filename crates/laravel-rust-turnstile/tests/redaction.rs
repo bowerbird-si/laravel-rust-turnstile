@@ -6,8 +6,8 @@
 //! that the recorder was live (a positive control), so an empty capture cannot pass, and that the
 //! package logged what it is expected to log, with nothing private in it.
 //!
-//! The framework's HTTP fake is a different matter: it records the requests it answers, secret
-//! included, so that tests can assert on them. That is why these tests use made-up keys.
+//! The local server the requests go to is a different matter: it records what it is sent, secret
+//! included, so that tests can assert on it. That is why these tests use made-up keys.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -19,15 +19,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use laravel::validation::{Rules, ValidationError};
-use laravel_rust_turnstile::{Messages, SecretKey, Turnstile, TurnstileClient, TurnstileConfig, testing};
+use laravel_rust_turnstile::{
+    Messages, SecretKey, SecretKeySetting, Turnstile, TurnstileClient, TurnstileConfig, testing,
+};
 use serde_json::json;
 
-#[allow(
-    dead_code,
-    reason = "each test file shares one support module and uses part of it"
-)]
 mod support;
 
+use support::server::{Server, Step};
 use support::{TEST_SITE_KEY, app};
 
 const FIELD: &str = "cf-turnstile-response";
@@ -37,6 +36,10 @@ const SECRET: &str = "0x4AAAAAAA_s3cret-4e2f-4c1e-9a4b-000000000001";
 const TOKEN: &str = "0.AbCdEf0123456789abcdefghijklmnopqrstu-vwxyz-0123456789_abcdef";
 /// A `cdata` an application binds a token to, which no log line may contain.
 const CDATA: &str = "session-xyz-42";
+/// Text a reply may carry in a code this crate does not know, which no log line may contain.
+const REPLY_TEXT: &str = "private-text-from-the-reply";
+/// The action a rule expects, which no log line may contain.
+const EXPECTED_ACTION: &str = "private-expected-action";
 
 /// A subscriber that records every event: its level, target, message and field values.
 #[derive(Clone, Default)]
@@ -121,7 +124,12 @@ fn package_lines(lines: &[String]) -> Vec<&str> {
 
 #[tokio::test]
 async fn nothing_private_is_logged_on_a_pass() {
-    let application = app(
+    let server = Server::start(vec![Step::json(
+        200,
+        json!({ "success": true, "hostname": "example.com", "cdata": CDATA }),
+    )]);
+    let application = support::app_at(
+        &server,
         &[
             ("TURNSTILE_SECRET_KEY", SECRET),
             ("TURNSTILE_SITE_KEY", TEST_SITE_KEY),
@@ -131,10 +139,6 @@ async fn nothing_private_is_logged_on_a_pass() {
     let (checked, lines) = logged(|| async {
         application
             .scope(async || {
-                let _http = laravel::http::client::fake().with(
-                    "challenges.cloudflare.com/*",
-                    json!({ "success": true, "hostname": "example.com", "cdata": CDATA }),
-                );
                 let client = (*laravel::resolve::<TurnstileClient>().await.unwrap()).clone();
                 let request = laravel_rust_turnstile::SiteverifyRequest::new(TOKEN)
                     .unwrap()
@@ -148,20 +152,18 @@ async fn nothing_private_is_logged_on_a_pass() {
     .await;
 
     assert!(checked, "the token passes");
+    // The request went over the wire, with the secret and the token in it.
+    server.assert_sent_count(1);
     let logged = package_lines(&lines);
-    // The package itself logs nothing on a pass. The framework's HTTP client logs one line per
-    // request: method, URL, status and duration. The positive control has shown the recorder was
-    // live, so an empty list is a real answer and not a dead recorder.
+    // The package logs nothing on a pass, and its HTTP client logs nothing either. The positive
+    // control has shown the recorder was live, so an empty list is a real answer and not a dead
+    // recorder.
     let ours: Vec<&str> = logged
         .iter()
         .copied()
-        .filter(|line| line.contains("laravel_rust_turnstile::"))
+        .filter(|line| line.contains("turnstile"))
         .collect();
     assert!(ours.is_empty(), "the package logged on a pass: {ours:?}");
-    assert!(
-        logged.iter().any(|line| line.contains("laravel::http::client")),
-        "{logged:?}"
-    );
     assert_private(&logged, "pass");
 }
 
@@ -212,7 +214,7 @@ async fn nothing_private_is_logged_on_a_rejection() {
 #[tokio::test]
 async fn nothing_private_is_logged_when_the_network_fails() {
     let mut config = TurnstileConfig::default();
-    config.secret_key = Some(SecretKey::new(SECRET).unwrap());
+    config.secret_key = SecretKeySetting::Set(SecretKey::new(SECRET).unwrap());
     // Nothing listens on the discard port, so every attempt fails to connect.
     config.endpoint = "http://127.0.0.1:9/siteverify".to_owned();
     config.attempts = 2;
@@ -220,7 +222,7 @@ async fn nothing_private_is_logged_when_the_network_fails() {
     config.connect_timeout = Duration::from_millis(80).into();
     config.total_timeout = Duration::from_millis(300).into();
     config.retry_delay = Duration::from_millis(10).into();
-    let client = TurnstileClient::new(config);
+    let client = TurnstileClient::new(config).expect("the settings are valid");
     let application = app(&[], "");
 
     let (response, lines) = logged(|| async {
@@ -237,14 +239,14 @@ async fn nothing_private_is_logged_when_the_network_fails() {
             .any(|line| line.contains("no verdict could be read")),
         "the failure is logged: {logged:?}"
     );
-    // This is the path on which the framework's HTTP client sends a form with the secret in it,
-    // so its own log lines are checked here too.
+    // This is the path on which the package's own HTTP client sends a form with the secret in
+    // it, so every line logged on the way is checked, whoever logged it.
     assert_private(&logged, "network failure");
 }
 
 #[tokio::test]
 async fn nothing_private_is_logged_when_no_secret_is_configured() {
-    let client = TurnstileClient::new(TurnstileConfig::default());
+    let client = TurnstileClient::new(TurnstileConfig::default()).expect("the default settings are valid");
     let application = app(&[], "");
     let (response, lines) = logged(|| async {
         application
@@ -280,6 +282,61 @@ fn assert_private(lines: &[&str], context: &str) {
         assert!(
             !line.contains(CDATA),
             "{context}: the cdata is in a log line: {line}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn nothing_from_a_reply_or_from_the_rule_s_expected_action_is_logged() {
+    // A code Cloudflare has not documented is text from the reply, and the action a rule expects
+    // is the application's own. The rejection line names the kind of rejection and the codes
+    // Cloudflare documents, and nothing else.
+    let server = Server::start(vec![
+        Step::json(200, json!({ "success": false, "error-codes": [REPLY_TEXT] })),
+        Step::json(200, json!({ "success": true, "action": "contact" })),
+    ]);
+    let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", SECRET)], "");
+    let (rejected, lines) = logged(|| async {
+        application
+            .scope(async || {
+                let validate = |rule: Turnstile| async move {
+                    Rules::new()
+                        .field(FIELD, [rule])
+                        .validate(&json!({ FIELD: TOKEN }).as_object().cloned().unwrap())
+                        .await
+                        .is_err()
+                };
+                // The reply's unknown code, then a pass whose action is not the expected one.
+                let unknown = validate(Turnstile::new()).await;
+                let action = validate(Turnstile::new().expect_action(EXPECTED_ACTION)).await;
+                [unknown, action]
+            })
+            .await
+    })
+    .await;
+    assert_eq!(rejected, [true, true]);
+    server.assert_sent_count(2);
+    let logged = package_lines(&lines);
+    let rejections: Vec<&str> = logged
+        .iter()
+        .copied()
+        .filter(|line| line.contains("token rejected"))
+        .collect();
+    assert_eq!(rejections.len(), 2, "{logged:?}");
+    assert!(rejections[0].contains("Unknown(..)"), "{}", rejections[0]);
+    assert!(
+        rejections[1].contains("Action { expected: .. }"),
+        "{}",
+        rejections[1]
+    );
+    for line in &logged {
+        assert!(
+            !line.contains(REPLY_TEXT),
+            "the reply's text is in a log line: {line}"
+        );
+        assert!(
+            !line.contains(EXPECTED_ACTION),
+            "the expected action is in a log line: {line}"
         );
     }
 }

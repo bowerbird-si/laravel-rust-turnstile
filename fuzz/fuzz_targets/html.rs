@@ -33,14 +33,12 @@ fn is_identifier(name: &str) -> bool {
 }
 
 fn is_callback(tag: &str, name: &str) -> bool {
-    (tag == "script" && name == "onload") || CALLBACKS.contains(&name)
+    tag == "div" && CALLBACKS.contains(&name)
 }
 
-/// Whether the builder may put `name` on this tag.
+/// Whether the builder may put `name` on this tag. The script tag's load callback is not one of
+/// them: it goes into the script's address.
 fn allowed(tag: &str, name: &str) -> bool {
-    if name == "onload" {
-        return tag == "script";
-    }
     if name.starts_with("on") {
         return false;
     }
@@ -54,11 +52,17 @@ fn allowed(tag: &str, name: &str) -> bool {
         || (tag == "div" && name.strip_prefix("aria-").is_some_and(|rest| !rest.is_empty()))
 }
 
-/// Whether the builder takes `name` as an attribute with no value.
+/// Whether an attribute may have no value on this tag: the script tag's own and what was added
+/// with none, which on the widget is never a callback, as that names no function.
 fn allowed_bare(tag: &str, name: &str) -> bool {
-    matches!(name, "async" | "defer")
-        || (tag == "script" && matches!(name, "id" | "crossorigin" | "integrity" | "referrerpolicy"))
-        || (tag == "script" && name.starts_with("data-") && name != "data-")
+    if tag == "script" {
+        matches!(name, "async" | "defer" | "id" | "crossorigin" | "integrity" | "referrerpolicy")
+            || (name.starts_with("data-") && name != "data-")
+    } else {
+        matches!(name, "id" | "dir" | "lang" | "title" | "role" | "tabindex")
+            || (name.starts_with("data-") && name != "data-" && !CALLBACKS.contains(&name))
+            || name.strip_prefix("aria-").is_some_and(|rest| !rest.is_empty())
+    }
 }
 
 /// The index of the `>` that ends the start tag, outside any quoted value.
@@ -120,39 +124,59 @@ fuzz_target!(|input: &str| {
     let site_key = SiteKey::new(SITE_KEY).expect("the published test site key");
     let mut scripts = html::Scripts::new();
     let mut widget = html::Widget::new(&site_key);
-    // The attributes the builders accepted, and the classes given to the widget.
+    // The attributes the builders accepted, the classes given to the widget, and the load
+    // callback, when one was taken.
     let mut accepted: Vec<(String, String)> = Vec::new();
-    let mut classes: Vec<String> = Vec::new();
+    let mut class_list: Vec<String> = Vec::new();
+    let mut onload: Option<String> = None;
 
     for line in lines.lines().filter(|line| !line.is_empty()) {
-        let (name, value) = line.split_once('=').unwrap_or((line, ""));
+        let given = line.split_once('=');
+        let name = given.map_or(line, |(name, _)| name);
+        let value = given.map(|(_, value)| value);
         // A builder is moved by the call that may refuse it, so each call works on a clone.
         if script {
-            match (name, value.is_empty()) {
-                ("nonce", false) => scripts = scripts.nonce(value.to_owned()),
-                ("onload", false) => {
+            match (name, value) {
+                ("nonce", Some(value)) => scripts = scripts.nonce(value.to_owned()),
+                ("onload", Some(value)) => {
                     if let Ok(built) = scripts.clone().onload(value.to_owned()) {
                         scripts = built;
+                        onload = Some(value.to_owned());
                     }
                 }
-                (_, true) => {
-                    if let Ok(built) = scripts.clone().flag(name.to_owned()) {
-                        scripts = built;
-                    }
-                }
-                (_, false) => {
+                (_, Some(value)) => {
                     if let Ok(built) = scripts.clone().attr(name.to_owned(), value.to_owned()) {
                         scripts = built;
                         accepted.push((name.to_owned(), value.to_owned()));
                     }
                 }
+                // A name alone: an attribute with no value.
+                (_, None) => {
+                    if let Ok(built) = scripts.clone().flag(name.to_owned()) {
+                        scripts = built;
+                    }
+                }
             }
-        } else if name == "class" && !value.is_empty() {
-            widget = widget.class(value.to_owned());
-            classes.push(value.to_owned());
-        } else if let Ok(built) = widget.clone().attr(name.to_owned(), value.to_owned()) {
-            widget = built;
-            accepted.push((name.to_owned(), value.to_owned()));
+        } else {
+            match value {
+                // A class with a name in it is merged.
+                Some(value) if name == "class" && !value.is_empty() => {
+                    widget = widget.class(value.to_owned());
+                    class_list.push(value.to_owned());
+                }
+                Some(value) => {
+                    if let Ok(built) = widget.clone().attr(name.to_owned(), value.to_owned()) {
+                        widget = built;
+                        accepted.push((name.to_owned(), value.to_owned()));
+                    }
+                }
+                // A name alone: an attribute with no value.
+                None => {
+                    if let Ok(built) = widget.clone().flag(name.to_owned()) {
+                        widget = built;
+                    }
+                }
+            }
         }
     }
 
@@ -183,7 +207,7 @@ fuzz_target!(|input: &str| {
             }
             // Only the script tag's own attributes and ones added with no value are bare.
             None => assert!(
-                script && allowed_bare(tag, name),
+                allowed_bare(tag, name),
                 "`{name}` has no value on the <{tag}>: {rendered}"
             ),
         }
@@ -204,7 +228,17 @@ fuzz_target!(|input: &str| {
     }
 
     if script {
-        assert!(rendered.starts_with(&format!("<script src=\"{SCRIPT_URL}\" async defer")), "{rendered}");
+        // The script's address, with Cloudflare's own load-callback parameter when one was taken.
+        let src = match &onload {
+            Some(onload) => format!("{SCRIPT_URL}?onload={onload}"),
+            None => SCRIPT_URL.to_owned(),
+        };
+        assert!(
+            rendered.starts_with(&format!("<script src=\"{src}\" async defer")),
+            "{rendered}"
+        );
+        // No HTML event handler: the attribute list above allows no name that starts with `on`.
+        // An attribute's value may hold the text `onload=`, inside its quotes, and says nothing.
     } else {
         let site_key = attributes
             .iter()
@@ -213,7 +247,7 @@ fuzz_target!(|input: &str| {
             .expect("the widget has its site key");
         assert_eq!(site_key.as_deref(), Some(SITE_KEY));
         let mut expected = String::from("cf-turnstile");
-        for class in &classes {
+        for class in &class_list {
             for one in class.split_whitespace() {
                 expected.push(' ');
                 expected.push_str(one);

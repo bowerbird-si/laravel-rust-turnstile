@@ -1,10 +1,68 @@
 //! The `turnstile` configuration section. PHP: `services.turnstile` in `config/services.php`.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use laravel::config::Section;
+use laravel::config::{Env, Section};
 use laravel::time::ExactDuration;
 use laravel_rust_turnstile_core::{Locale, Messages, SecretKey, SiteKey};
+
+/// The variable the secret key comes from.
+const SECRET_VARIABLE: &str = "TURNSTILE_SECRET_KEY";
+/// The variable the hostnames come from.
+const HOSTNAMES_VARIABLE: &str = "TURNSTILE_HOSTNAMES";
+
+/// The secret key setting: unset, unusable, or ready.
+///
+/// The value of an unusable key is not kept. It is never shown: not by `Debug`, not in the
+/// application's startup error. PHP: `config('services.turnstile.secret')`, which gives no way to
+/// tell a missing key from an unusable one.
+///
+/// ```
+/// use laravel_rust_turnstile::{SecretKeySetting, TurnstileConfig};
+///
+/// assert!(matches!(TurnstileConfig::default().secret_key, SecretKeySetting::Missing));
+/// ```
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub enum SecretKeySetting {
+    /// `TURNSTILE_SECRET_KEY` is not set.
+    #[default]
+    Missing,
+    /// It is set, but it is not a usable key: empty, over 256 bytes, or not printable ASCII.
+    Invalid,
+    /// The key.
+    Set(SecretKey),
+}
+
+impl SecretKeySetting {
+    /// Whether a key is ready to use.
+    #[must_use]
+    pub fn is_set(&self) -> bool {
+        matches!(self, Self::Set(_))
+    }
+
+    /// The key, when one is ready to use.
+    #[must_use]
+    pub fn key(&self) -> Option<&SecretKey> {
+        match self {
+            Self::Set(key) => Some(key),
+            _ => None,
+        }
+    }
+}
+
+/// Reads the secret key as text, then checks it.
+///
+/// The framework's typed reader reports a value it cannot parse by printing the value. For a
+/// secret that would put the key, or a near miss of it, in the application's startup error. Text
+/// always parses, so nothing is reported; an unusable key is recorded in the setting instead.
+fn read_secret(env: &Env) -> Option<SecretKeySetting> {
+    let text: String = env.get(SECRET_VARIABLE)?;
+    Some(match SecretKey::new(text) {
+        Ok(key) => SecretKeySetting::Set(key),
+        Err(_) => SecretKeySetting::Invalid,
+    })
+}
 
 /// The package's settings, read from the environment.
 ///
@@ -29,12 +87,16 @@ pub struct TurnstileConfig {
     pub site_key: Option<SiteKey>,
     /// The secret key that signs every verification (`TURNSTILE_SECRET_KEY`). PHP:
     /// `services.turnstile.secret`. It is not shown by `Debug`.
-    #[env("TURNSTILE_SECRET_KEY")]
-    pub secret_key: Option<SecretKey>,
+    #[env(with = read_secret)]
+    pub secret_key: SecretKeySetting,
     /// The hostnames a token has to come from, separated by commas (`TURNSTILE_HOSTNAMES`). Empty
     /// accepts any hostname. Hostnames compare without regard to ASCII case.
     #[env("TURNSTILE_HOSTNAMES", separator = ",", default = Vec::new())]
     pub hostnames: Vec<String>,
+    /// The hostname setting as it was written (`TURNSTILE_HOSTNAMES`), or `None` when it is unset.
+    /// It tells a setting of separators alone, which gives no hostname, from an unset one.
+    #[env("TURNSTILE_HOSTNAMES")]
+    pub hostnames_setting: Option<String>,
     /// Send the visitor's address to Cloudflare as `remoteip` (`TURNSTILE_SEND_REMOTE_IP`). The
     /// default is not to send it: it is personal data in some places, and Cloudflare uses it only
     /// as a hint.
@@ -72,7 +134,8 @@ pub struct TurnstileConfig {
 }
 
 impl TurnstileConfig {
-    /// The messages to show: this section's, or the locale's.
+    /// The messages to show: this section's, or the locale's. The section's own messages are
+    /// the field `messages`.
     #[must_use]
     pub fn effective_messages(&self) -> Messages {
         self.messages
@@ -93,72 +156,142 @@ impl TurnstileConfig {
 
     /// Checks that the settings can verify a token.
     ///
+    /// Always: the endpoint is `https` or `http` on a loopback address; the timeouts are above
+    /// zero, ordered `connect_timeout <= timeout <= total_timeout`, and not longer than a clock can
+    /// count to; `attempts` is 1 to 5; the secret key, when set, is usable; a hostname setting
+    /// made of commas and spaces alone is refused.
+    ///
     /// In production (`APP_ENV=production`) both keys have to be set, and neither may be one of
     /// Cloudflare's published test keys: a test key passes every token, so it would protect nothing.
     ///
     /// # Errors
     ///
-    /// [`ConfigError`] naming the first setting that is wrong.
+    /// [`ConfigError`] naming the first setting that is wrong. It never contains a key.
     pub fn validate(&self, production: bool) -> Result<(), ConfigError> {
         if !laravel_rust_turnstile_core::is_allowed_endpoint(&self.endpoint) {
-            return Err(ConfigError(
-                "`turnstile.endpoint` has to be an https URL, or http on a loopback address".to_owned(),
+            return Err(ConfigError::new(
+                "`turnstile.endpoint` has to be an https URL, or http on a loopback address",
             ));
         }
         if self.timeout.is_zero() || self.connect_timeout.is_zero() || self.total_timeout.is_zero() {
-            return Err(ConfigError(
-                "`turnstile.timeout`, `connect_timeout` and `total_timeout` have to be above zero".to_owned(),
+            return Err(ConfigError::new(
+                "`turnstile.timeout`, `connect_timeout` and `total_timeout` have to be above zero",
             ));
         }
         if self.connect_timeout > self.timeout || self.timeout > self.total_timeout {
-            return Err(ConfigError(
-                "`turnstile` needs connect_timeout <= timeout <= total_timeout".to_owned(),
+            return Err(ConfigError::new(
+                "`turnstile` needs connect_timeout <= timeout <= total_timeout",
+            ));
+        }
+        let now = Instant::now();
+        if [
+            self.connect_timeout,
+            self.timeout,
+            self.total_timeout,
+            self.retry_delay,
+        ]
+        .iter()
+        .any(|span| now.checked_add(**span).is_none())
+        {
+            return Err(ConfigError::new(
+                "`turnstile` timeouts have to be lengths of time the clock can count to",
             ));
         }
         if !(1..=5).contains(&self.attempts) {
-            return Err(ConfigError(
-                "`turnstile.attempts` has to be between 1 and 5".to_owned(),
-            ));
+            return Err(ConfigError::new("`turnstile.attempts` has to be between 1 and 5"));
+        }
+        if matches!(self.secret_key, SecretKeySetting::Invalid) {
+            return Err(ConfigError::new(format!(
+                "`{SECRET_VARIABLE}` is set, but it is not a usable key. Copy it exactly as Cloudflare gives it."
+            )));
         }
         for hostname in &self.hostnames {
             if hostname.trim() != hostname || hostname.is_empty() || hostname.contains(' ') {
-                return Err(ConfigError(
-                    "`turnstile.hostnames` entries have to be hostnames without spaces".to_owned(),
+                return Err(ConfigError::new(
+                    "`turnstile.hostnames` entries have to be hostnames without spaces",
                 ));
             }
+        }
+        if self.hostnames.is_empty()
+            && self.hostnames_setting.as_deref().is_some_and(|setting| {
+                setting.contains(',') && setting.trim_matches([',', ' ', '\t']).is_empty()
+            })
+        {
+            return Err(ConfigError::new(format!(
+                "`{HOSTNAMES_VARIABLE}` gives no hostname. Separate hostnames with commas, or unset it to accept any hostname."
+            )));
         }
         if !production {
             return Ok(());
         }
         match (&self.site_key, &self.secret_key) {
-            (Some(site_key), Some(secret)) if !site_key.is_test_key() && !secret.is_test_key() => Ok(()),
-            (Some(site_key), Some(secret)) if site_key.is_test_key() || secret.is_test_key() => Err(ConfigError(
-                "`turnstile` uses one of Cloudflare's test keys in production; a test key passes every token"
-                    .to_owned(),
-            )),
-            _ => Err(ConfigError(
-                "`TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` have to be set in production".to_owned(),
-            )),
+            (Some(site_key), SecretKeySetting::Set(secret))
+                if !site_key.is_test_key() && !secret.is_test_key() =>
+            {
+                Ok(())
+            }
+            (Some(site_key), SecretKeySetting::Set(secret))
+                if site_key.is_test_key() || secret.is_test_key() =>
+            {
+                Err(ConfigError::new(
+                    "`turnstile` uses one of Cloudflare's test keys in production; a test key passes every token",
+                ))
+            }
+            _ => Err(ConfigError::new(format!(
+                "`TURNSTILE_SITE_KEY` and `{SECRET_VARIABLE}` have to be set in production"
+            ))),
         }
     }
 }
 
 /// A setting that cannot verify a token. The message names the setting, and never a key.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{0}")]
-pub struct ConfigError(pub String);
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct ConfigError {
+    message: String,
+    /// What the HTTP client reported, when it could not be built. `Display` does not print it: a
+    /// proxy address in it may carry a credential.
+    #[source]
+    source: Option<Box<dyn std::error::Error + Send + Sync>>,
+}
+
+impl ConfigError {
+    fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            source: None,
+        }
+    }
+
+    /// The HTTP client could not be built. Its own error is kept as the source.
+    pub(crate) fn transport(source: laravel::http::client::reqwest::Error) -> Self {
+        Self {
+            message: "`turnstile` could not build its HTTP client".to_owned(),
+            source: Some(Box::new(source)),
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use laravel_rust_turnstile_core::test_keys;
+
     fn config() -> TurnstileConfig {
         TurnstileConfig::default()
+    }
+
+    fn error(config: &TurnstileConfig, production: bool) -> String {
+        config.validate(production).unwrap_err().to_string()
     }
 
     #[test]
     fn the_defaults_are_php_s_and_sane() {
         let config = config();
+        assert_eq!(config.site_key, None);
+        assert!(matches!(config.secret_key, SecretKeySetting::Missing));
         assert!(config.hostnames.is_empty());
+        assert_eq!(config.hostnames_setting, None);
         assert!(!config.send_remote_ip);
         assert_eq!(config.locale, Locale::En);
         assert_eq!(config.timeout.as_secs(), 5);
@@ -174,7 +307,7 @@ mod tests {
     #[test]
     fn the_secret_is_not_in_debug_output() {
         let config = TurnstileConfig {
-            secret_key: Some(SecretKey::new("s3cret-key").unwrap()),
+            secret_key: SecretKeySetting::Set(SecretKey::new("s3cret-key").unwrap()),
             site_key: Some(SiteKey::new("1x00000000000000000000AA").unwrap()),
             ..config()
         };
@@ -186,29 +319,71 @@ mod tests {
         );
     }
 
+    /// A marker inside each unusable key, which no error message may contain.
+    const PRIVATE: &str = "0x4AAAAAAA-private-4e2f";
+
+    #[test]
+    fn an_unusable_secret_is_reported_without_its_value() {
+        // Each of these would be printed in full by the framework's typed reader.
+        for raw in [
+            format!("{PRIVATE} with a space"),
+            format!("{PRIVATE}\n"),
+            format!("{PRIVATE}\tsecond line"),
+            format!("t\u{f8}ken-{PRIVATE}"),
+            PRIVATE.repeat(13),
+            "   ".to_owned(),
+        ] {
+            let mut env = Env::default();
+            env.set(vec![(SECRET_VARIABLE.to_owned(), raw.clone())]);
+            let setting = read_secret(&env).expect("the variable is set");
+            assert!(matches!(setting, SecretKeySetting::Invalid), "{raw:?}");
+            let config = TurnstileConfig {
+                secret_key: setting,
+                ..config()
+            };
+            let error = error(&config, false);
+            assert!(error.contains(SECRET_VARIABLE), "{error}");
+            assert!(!error.contains(PRIVATE), "the value is in the error: {error}");
+            assert!(
+                !format!("{config:?}").contains(PRIVATE),
+                "the value is in the Debug output"
+            );
+        }
+        // An empty value counts as unset, as the framework reads any variable.
+        let mut env = Env::default();
+        env.set(vec![(SECRET_VARIABLE.to_owned(), String::new())]);
+        assert!(read_secret(&env).is_none());
+    }
+
+    #[test]
+    fn a_set_secret_is_read() {
+        let mut env = Env::default();
+        env.set(vec![(SECRET_VARIABLE.to_owned(), "0x4AAAAAAA_s3cret".to_owned())]);
+        let setting = read_secret(&env).expect("set");
+        assert!(setting.is_set());
+    }
+
     #[test]
     fn production_requires_real_keys() {
         let test_keys = TurnstileConfig {
-            site_key: Some(SiteKey::new(laravel_rust_turnstile_core::test_keys::SITE_KEY_PASSES).unwrap()),
-            secret_key: Some(
-                SecretKey::new(laravel_rust_turnstile_core::test_keys::SECRET_KEY_PASSES).unwrap(),
-            ),
+            site_key: Some(SiteKey::new(test_keys::SITE_KEY_PASSES).unwrap()),
+            secret_key: SecretKeySetting::Set(SecretKey::new(test_keys::SECRET_KEY_PASSES).unwrap()),
             ..config()
         };
         // Outside production the test keys are what a local build uses.
         assert!(test_keys.validate(false).is_ok());
-        let error = test_keys.validate(true).unwrap_err().0;
-        assert!(error.contains("test keys"), "{error}");
+        let shown = error(&test_keys, true);
+        assert!(shown.contains("test keys"), "{shown}");
 
         let real = TurnstileConfig {
-            site_key: Some(SiteKey::new("0x4AAAAAAAreal-site-key".replace(' ', "")).unwrap()),
-            secret_key: Some(SecretKey::new("0x4AAAAAAAreal-secret-key".replace(' ', "")).unwrap()),
+            site_key: Some(SiteKey::new("0x4AAAAAAAreal-site-key").unwrap()),
+            secret_key: SecretKeySetting::Set(SecretKey::new("0x4AAAAAAAreal-secret-key").unwrap()),
             ..config()
         };
         assert!(real.validate(true).is_ok());
 
-        let error = config().validate(true).unwrap_err().0;
-        assert!(error.contains("have to be set in production"), "{error}");
+        let shown = error(&config(), true);
+        assert!(shown.contains("have to be set in production"), "{shown}");
         // Outside production, missing keys are allowed: every verification then fails closed.
         assert!(config().validate(false).is_ok());
     }
@@ -234,55 +409,88 @@ mod tests {
             "ftp://127.0.0.1/x",
             "http://127.0.0.1@evil.example/x",
         ] {
-            let error = TurnstileConfig {
-                endpoint: bad.to_owned(),
-                ..config()
-            }
-            .validate(false)
-            .unwrap_err()
-            .0;
+            let error = error(
+                &TurnstileConfig {
+                    endpoint: bad.to_owned(),
+                    ..config()
+                },
+                false,
+            );
             assert!(error.contains("endpoint"), "{bad}: {error}");
         }
     }
 
     #[test]
-    fn the_timeouts_have_to_be_ordered_and_positive() {
+    fn the_timeouts_have_to_be_ordered_and_representable() {
         let too_tight = TurnstileConfig {
             connect_timeout: Duration::from_secs(6).into(),
             ..config()
         };
-        assert!(
-            too_tight
-                .validate(false)
-                .unwrap_err()
-                .0
-                .contains("connect_timeout")
-        );
+        assert!(error(&too_tight, false).contains("connect_timeout"));
 
         let too_short = TurnstileConfig {
             total_timeout: Duration::from_secs(4).into(),
             ..config()
         };
-        assert!(too_short.validate(false).unwrap_err().0.contains("total_timeout"));
+        assert!(error(&too_short, false).contains("total_timeout"));
 
         let zero = TurnstileConfig {
             timeout: Duration::ZERO.into(),
             ..config()
         };
-        assert!(zero.validate(false).unwrap_err().0.contains("above zero"));
+        assert!(error(&zero, false).contains("above zero"));
+
+        // A span no clock can count to would overflow when a deadline is made from it.
+        let endless = TurnstileConfig {
+            total_timeout: Duration::MAX.into(),
+            ..config()
+        };
+        assert!(
+            error(&endless, false).contains("count to"),
+            "a total timeout no clock can count to"
+        );
+        let endless = TurnstileConfig {
+            retry_delay: Duration::MAX.into(),
+            ..config()
+        };
+        assert!(
+            error(&endless, false).contains("count to"),
+            "a retry delay no clock can count to"
+        );
     }
 
     #[test]
     fn attempts_are_bounded() {
         for attempts in [0, 6, 100] {
-            let error = TurnstileConfig { attempts, ..config() }
-                .validate(false)
-                .unwrap_err()
-                .0;
+            let error = error(&TurnstileConfig { attempts, ..config() }, false);
             assert!(error.contains("attempts"), "{attempts}: {error}");
         }
         for attempts in [1, 3, 5] {
             let config = TurnstileConfig { attempts, ..config() };
+            assert!(config.validate(false).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_hostname_setting_with_no_hostname_is_refused() {
+        // An empty list accepts every hostname. It may come from an unset variable, not from a
+        // setting someone meant to restrict.
+        for setting in [",", " , ", ",,"] {
+            let error = error(
+                &TurnstileConfig {
+                    hostnames_setting: Some(setting.to_owned()),
+                    ..config()
+                },
+                false,
+            );
+            assert!(error.contains(HOSTNAMES_VARIABLE), "{setting:?}: {error}");
+        }
+        // Unset, or blank: fine.
+        for setting in [None, Some("".to_owned()), Some("  ".to_owned())] {
+            let config = TurnstileConfig {
+                hostnames_setting: setting,
+                ..config()
+            };
             assert!(config.validate(false).is_ok());
         }
     }

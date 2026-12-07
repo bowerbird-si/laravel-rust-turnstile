@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use serde_json::Value;
+use serde_json::{Number, Value};
 
 use crate::{Error, ErrorCode, MAX_RESPONSE_BYTES, Messages};
 use serde::Deserializer;
@@ -81,7 +81,7 @@ impl SiteverifyResponse {
     ///
     /// - the status is `200`;
     /// - the body is at most [`MAX_RESPONSE_BYTES`] bytes of UTF-8;
-    /// - it is one JSON object with nothing after it, and no key appears twice;
+    /// - it is one JSON object with nothing after it, and no key appears twice at any depth;
     /// - `success` is present and is a boolean, and it is not `true` next to a non-empty
     ///   `error-codes`;
     /// - `error-codes`, when present, is an array of strings;
@@ -190,6 +190,123 @@ impl serde::Serialize for SiteverifyResponse {
     }
 }
 
+/// A JSON tree that refuses an object in which a key appears twice, at any depth.
+///
+/// `serde_json::Value` lets a repeated key override the one before it. A reply that gives one key
+/// two readings is not well formed, so none of it is read.
+struct Strict(Value);
+
+impl<'de> serde::Deserialize<'de> for Strict {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct Tree;
+
+        impl<'de> serde::de::Visitor<'de> for Tree {
+            type Value = Strict;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("any JSON value")
+            }
+
+            fn visit_unit<E>(self) -> Result<Strict, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Strict(Value::Null))
+            }
+
+            fn visit_none<E>(self) -> Result<Strict, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Strict(Value::Null))
+            }
+
+            fn visit_some<D>(self, deserializer: D) -> Result<Strict, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                serde::Deserialize::deserialize(deserializer)
+            }
+
+            fn visit_bool<E>(self, value: bool) -> Result<Strict, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Strict(Value::Bool(value)))
+            }
+
+            fn visit_i64<E>(self, value: i64) -> Result<Strict, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Strict(Value::Number(value.into())))
+            }
+
+            fn visit_u64<E>(self, value: u64) -> Result<Strict, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Strict(Value::Number(value.into())))
+            }
+
+            fn visit_f64<E>(self, value: f64) -> Result<Strict, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Strict(Number::from_f64(value).map_or(Value::Null, Value::Number)))
+            }
+
+            fn visit_str<E>(self, value: &str) -> Result<Strict, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Strict(Value::String(value.to_owned())))
+            }
+
+            fn visit_string<E>(self, value: String) -> Result<Strict, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(Strict(Value::String(value)))
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Strict, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                let mut items = Vec::new();
+                while let Some(Strict(item)) = seq.next_element::<Strict>()? {
+                    items.push(item);
+                }
+                Ok(Strict(Value::Array(items)))
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Strict, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                let mut seen = BTreeSet::new();
+                let mut object = serde_json::Map::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if !seen.insert(key.clone()) {
+                        return Err(serde::de::Error::custom(format_args!(
+                            "the key `{key}` appears twice"
+                        )));
+                    }
+                    let Strict(value) = map.next_value::<Strict>()?;
+                    object.insert(key, value);
+                }
+                Ok(Strict(Value::Object(object)))
+            }
+        }
+
+        deserializer.deserialize_any(Tree)
+    }
+}
+
 /// Reads the reply's object key by key.
 ///
 /// The map is walked by hand, instead of derived, for two checks `serde_json` does not make: a key
@@ -219,7 +336,7 @@ impl<'de> serde::de::Visitor<'de> for ResponseVisitor {
                     "the key `{key}` appears twice"
                 )));
             }
-            let value: Value = map.next_value()?;
+            let Strict(value) = map.next_value()?;
             match key.as_str() {
                 "success" => success = Some(value),
                 "error-codes" => error_codes = Some(value),
@@ -385,7 +502,7 @@ impl Expectations {
 }
 
 /// Why a response was rejected.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum Rejection {
     /// The token did not pass. The codes are Cloudflare's, possibly empty.
@@ -403,6 +520,45 @@ pub enum Rejection {
     /// The token's `cdata` is not the expected one. The value is not shown: it is often a session id.
     #[error("the token's cdata is not the expected one")]
     Cdata,
+}
+
+impl fmt::Debug for Rejection {
+    /// Shows the kind of rejection and the codes Cloudflare documents. An unknown code is shown
+    /// as `Unknown(..)`, and the action the application expected is not shown, so a log line
+    /// carries neither text from the reply nor the application's own.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Failed(codes) => f.debug_tuple("Failed").field(&Codes(codes)).finish(),
+            Self::Action { .. } => f.write_str("Action { expected: .. }"),
+            Self::Hostname => f.write_str("Hostname"),
+            Self::Cdata => f.write_str("Cdata"),
+        }
+    }
+}
+
+/// A rejection's codes, each as its own `Debug` shows it but an unknown one, which is only named.
+struct Codes<'a>(&'a [ErrorCode]);
+
+impl fmt::Debug for Codes<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut list = f.debug_list();
+        for code in self.0 {
+            list.entry(&Shown(code));
+        }
+        list.finish()
+    }
+}
+
+/// One code of a rejection. An unknown one is text from the reply, so only its kind is written.
+struct Shown<'a>(&'a ErrorCode);
+
+impl fmt::Debug for Shown<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            ErrorCode::Unknown(_) => f.write_str("Unknown(..)"),
+            known => fmt::Debug::fmt(known, f),
+        }
+    }
 }
 
 impl Rejection {
@@ -790,5 +946,53 @@ mod tests {
         assert_eq!(json, r#"{"success":true,"error-codes":[]}"#);
         let json = serde_json::to_string(&SiteverifyResponse::failure(["bad-request"])).unwrap();
         assert_eq!(json, r#"{"success":false,"error-codes":["bad-request"]}"#);
+    }
+
+    #[test]
+    fn a_repeated_key_is_refused_at_any_depth() {
+        for body in [
+            r#"{"success":true,"metadata":{"a":1,"a":2}}"#,
+            // The same key twice as text, and once escaped.
+            r#"{"success":true,"metadata":{"a":1,"\u0061":2}}"#,
+            r#"{"success":true,"metadata":{"inner":{"a":1,"a":2}}}"#,
+            r#"{"success":true,"metadata":{"inner":[{"a":1,"a":2}]}}"#,
+            // Inside a key this crate does not read.
+            r#"{"success":true,"future":{"a":1,"a":2}}"#,
+        ] {
+            assert_eq!(ok(body), Err(Error::MalformedResponse), "{body}");
+        }
+        // The same key in two different objects is two keys.
+        let response =
+            ok(r#"{"success":true,"metadata":{"a":1,"b":{"a":2}},"future":{"a":3}}"#).expect("well formed");
+        assert!(response.is_success());
+        assert_eq!(
+            response.metadata(),
+            Some(&serde_json::json!({ "a": 1, "b": { "a": 2 } }))
+        );
+    }
+
+    #[test]
+    fn debug_shows_neither_the_reply_s_text_nor_the_expected_action() {
+        // An unknown code is text from the reply.
+        let response =
+            ok(r#"{"success":false,"error-codes":["private text from the reply"]}"#).expect("well formed");
+        let rejection = response.check(&Expectations::new()).unwrap_err().clone();
+        assert_eq!(format!("{rejection:?}"), "Failed([Unknown(..)])");
+        // The action the application expected is the application's own.
+        let response = ok(r#"{"success":true,"action":"contact"}"#).expect("well formed");
+        let rejection = response
+            .check(&Expectations::new().action("private expected action"))
+            .unwrap_err()
+            .clone();
+        assert_eq!(format!("{rejection:?}"), "Action { expected: .. }");
+        // A documented code is shown, which is what a log needs to be useful.
+        let response =
+            ok(r#"{"success":false,"error-codes":["invalid-input-response","timeout-or-duplicate"]}"#)
+                .expect("well formed");
+        let rejection = response.check(&Expectations::new()).unwrap_err();
+        assert_eq!(
+            format!("{rejection:?}"),
+            "Failed([InvalidInputResponse, TimeoutOrDuplicate])"
+        );
     }
 }

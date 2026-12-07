@@ -39,7 +39,7 @@ mod rule;
 mod views;
 
 pub use client::TurnstileClient;
-pub use config::{ConfigError, TurnstileConfig};
+pub use config::{ConfigError, SecretKeySetting, TurnstileConfig};
 pub use provider::TurnstileServiceProvider;
 pub use rule::Turnstile;
 

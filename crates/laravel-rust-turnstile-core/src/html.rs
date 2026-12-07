@@ -44,10 +44,13 @@ impl Scripts {
         self
     }
 
-    /// Name a function for the script to call once it has loaded (`onload`). Giving it again replaces
-    /// it.
+    /// Name a function for the script to call once it has loaded. Giving it again replaces it.
     ///
-    /// The name is written into JavaScript, so it has to be a plain identifier.
+    /// The name goes into the script's address, as Cloudflare's own load-callback parameter:
+    /// `api.js?onload=name`. It is not an HTML event handler, so a Content Security Policy that
+    /// forbids inline handlers does not block it.
+    ///
+    /// The address is read as JavaScript, so the name has to be a plain identifier.
     ///
     /// # Errors
     ///
@@ -72,6 +75,16 @@ impl Scripts {
 
     /// One more attribute with no value.
     ///
+    /// Not in PHP: an attribute PHP is given without a value is printed as a name alone.
+    ///
+    /// ```
+    /// use laravel_rust_turnstile_core::html;
+    ///
+    /// let scripts = html::Scripts::new().flag("crossorigin").unwrap();
+    ///
+    /// assert!(scripts.render().ends_with(" crossorigin></script>"));
+    /// ```
+    ///
     /// # Errors
     ///
     /// As [`attr`](Self::attr).
@@ -92,19 +105,21 @@ impl Scripts {
         Ok(())
     }
 
-    /// The tag.
+    /// The tag. With a load callback, the script's address ends in `?onload=<name>`.
     ///
     #[must_use]
     pub fn render(&self) -> String {
-        let mut tag = format!("<script src=\"{SCRIPT_URL}\" async defer");
+        let mut tag = format!("<script src=\"{SCRIPT_URL}");
+        if let Some(onload) = &self.onload {
+            // The name is a plain identifier, so this escapes nothing. It keeps one rule for
+            // every value in the tag.
+            tag.push_str("?onload=");
+            tag.push_str(&escape(onload));
+        }
+        tag.push_str("\" async defer");
         if let Some(nonce) = &self.nonce {
             tag.push_str(" nonce=\"");
             tag.push_str(&escape(nonce));
-            tag.push('"');
-        }
-        if let Some(onload) = &self.onload {
-            tag.push_str(" onload=\"");
-            tag.push_str(onload);
             tag.push('"');
         }
         for (name, value) in &self.attrs {
@@ -128,7 +143,7 @@ impl Scripts {
 pub struct Widget {
     site_key: String,
     classes: Vec<String>,
-    attrs: Vec<(String, String)>,
+    attrs: Vec<(String, Option<String>)>,
 }
 
 impl Widget {
@@ -173,7 +188,40 @@ impl Widget {
             true,
             self.attrs.iter().map(|(that, _)| that.as_str()),
         )?;
-        self.attrs.push((name, value));
+        self.attrs.push((name, Some(value)));
+        Ok(self)
+    }
+
+    /// One more attribute with no value, as HTML reads a boolean attribute.
+    ///
+    /// Not in PHP: an attribute PHP is given without a value is printed as a name alone.
+    ///
+    /// ```
+    /// use laravel_rust_turnstile_core::{SiteKey, html};
+    ///
+    /// let site_key = SiteKey::new("1x00000000000000000000AA").unwrap();
+    /// let widget = html::Widget::new(&site_key).flag("data-x").unwrap();
+    ///
+    /// assert!(widget.render().ends_with(" data-x></div>"));
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`attr`](Self::attr), and [`Error::CallbackNeedsName`] for a callback attribute: with
+    /// no value it names no function.
+    pub fn flag(mut self, name: impl Into<String>) -> Result<Self, Error> {
+        let name = name.into();
+        if CALLBACK_ATTRIBUTES.contains(&name.as_str()) {
+            return Err(Error::CallbackNeedsName(name));
+        }
+        check_name(
+            &name,
+            WIDGET_ATTRIBUTES,
+            WIDGET_RESERVED,
+            true,
+            self.attrs.iter().map(|(that, _)| that.as_str()),
+        )?;
+        self.attrs.push((name, None));
         Ok(self)
     }
 
@@ -190,9 +238,11 @@ impl Widget {
         for (name, value) in &self.attrs {
             tag.push(' ');
             tag.push_str(name);
-            tag.push_str("=\"");
-            tag.push_str(&escape(value));
-            tag.push('"');
+            if let Some(value) = value {
+                tag.push_str("=\"");
+                tag.push_str(&escape(value));
+                tag.push('"');
+            }
         }
         tag.push_str("></div>");
         tag
@@ -506,7 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn onload_and_nonce_are_rendered_once() {
+    fn a_load_callback_goes_into_the_scripts_address() {
         let scripts = Scripts::new()
             .nonce("abc123")
             .onload("widgetLoaded")
@@ -514,15 +564,27 @@ mod tests {
             .render();
         assert_eq!(
             scripts,
-            r#"<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer nonce="abc123" onload="widgetLoaded"></script>"#
+            r#"<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=widgetLoaded" async defer nonce="abc123"></script>"#
         );
-        // Giving either again replaces it; neither can be added a second time as an attribute.
+        // Cloudflare's own parameter is all there is: no HTML event handler, which a Content
+        // Security Policy that forbids inline handlers would block.
+        assert!(!scripts.contains(" onload="), "{scripts}");
+        // Giving the nonce again replaces it.
         let replaced = Scripts::new().nonce("a").nonce("b").render();
         assert_eq!(replaced.matches("nonce=").count(), 1);
         assert!(replaced.contains("nonce=\"b\""));
+        assert_eq!(replaced.matches("onload=").count(), 0);
         // A load callback has to be a plain function name.
-        assert_eq!(Scripts::new().onload("alert(1)"), Err(Error::InvalidCallbackName));
-        assert_eq!(Scripts::new().onload(""), Err(Error::InvalidCallbackName));
+        for bad in ["alert(1)", "", "a.b", "a();x", "a b", "a\n"] {
+            assert_eq!(
+                Scripts::new().onload(bad),
+                Err(Error::InvalidCallbackName),
+                "{bad:?}"
+            );
+        }
+        for good in ["initWidget", "_cb", "a1_B"] {
+            assert!(Scripts::new().onload(good).is_ok(), "{good}");
+        }
     }
 
     #[test]
@@ -550,6 +612,12 @@ mod tests {
                 Err(Error::InvalidCallbackName),
                 "{attribute}"
             );
+            // With no value it names no function.
+            assert_eq!(
+                Widget::new(&site_key()).flag(*attribute),
+                Err(Error::CallbackNeedsName((*attribute).to_owned())),
+                "{attribute}"
+            );
         }
     }
 
@@ -558,6 +626,23 @@ mod tests {
         assert_eq!(
             Scripts::new().flag("crossorigin").unwrap().render(),
             r#"<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer crossorigin></script>"#
+        );
+        // A boolean attribute on the widget is written the same way.
+        assert_eq!(
+            Widget::new(&site_key()).flag("data-x").unwrap().render(),
+            r#"<div data-sitekey="1x00000000000000000000AA" class="cf-turnstile" data-x></div>"#
+        );
+        assert_eq!(
+            Widget::new(&site_key()).flag("data-sitekey"),
+            Err(Error::ReservedAttribute("data-sitekey".into())),
+            "the same rules as an attribute with a value"
+        );
+        assert_eq!(
+            Widget::new(&site_key())
+                .flag("data-x")
+                .unwrap()
+                .attr("data-x", "1"),
+            Err(Error::DuplicateAttribute("data-x".into()))
         );
     }
 

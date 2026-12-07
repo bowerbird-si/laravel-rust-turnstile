@@ -76,16 +76,16 @@ impl SiteverifyRequest {
 
     /// Send an `idempotency_key`, so a retried request is not reported as a reused token.
     ///
+    /// Cloudflare asks for a UUID, so `key` has to be one in its hyphenated form: five groups of
+    /// hexadecimal digits, 8, 4, 4, 4 and 12 long. The Laravel adapter makes one itself when a
+    /// verification gets more than one attempt and none was set here.
+    ///
     /// # Errors
     ///
-    /// [`Error::InvalidIdempotencyKey`] when `key` is empty, longer than
-    /// [`MAX_IDEMPOTENCY_KEY_BYTES`] or not printable ASCII.
+    /// [`Error::InvalidIdempotencyKey`] when `key` is not a UUID.
     pub fn with_idempotency_key(mut self, key: impl Into<String>) -> Result<Self, Error> {
         let key = key.into();
-        if key.is_empty()
-            || key.len() > MAX_IDEMPOTENCY_KEY_BYTES
-            || !key.bytes().all(|byte| byte.is_ascii_graphic())
-        {
+        if !is_uuid(&key) {
             return Err(Error::InvalidIdempotencyKey);
         }
         self.idempotency_key = Some(key);
@@ -101,6 +101,17 @@ impl SiteverifyRequest {
             secret,
         }
     }
+}
+
+/// Whether `text` is a UUID in its hyphenated form: 8, 4, 4, 4 and 12 hexadecimal digits, in
+/// that order and separated by `-`. That is [`MAX_IDEMPOTENCY_KEY_BYTES`] bytes.
+fn is_uuid(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == MAX_IDEMPOTENCY_KEY_BYTES
+        && bytes.iter().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => *byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
 }
 
 impl fmt::Debug for SiteverifyRequest {
@@ -238,23 +249,33 @@ mod tests {
     }
 
     #[test]
-    fn idempotency_key_is_bounded() {
-        let ok = "k".repeat(MAX_IDEMPOTENCY_KEY_BYTES);
-        assert!(
-            SiteverifyRequest::new("tok")
-                .unwrap()
-                .with_idempotency_key(ok)
-                .is_ok()
-        );
-        let long = "k".repeat(MAX_IDEMPOTENCY_KEY_BYTES + 1);
-        assert_eq!(
-            SiteverifyRequest::new("tok").unwrap().with_idempotency_key(long),
-            Err(Error::InvalidIdempotencyKey)
-        );
-        assert_eq!(
-            SiteverifyRequest::new("tok").unwrap().with_idempotency_key(""),
-            Err(Error::InvalidIdempotencyKey)
-        );
+    fn an_idempotency_key_is_a_uuid() {
+        let key = |key: &str| SiteverifyRequest::new("tok").unwrap().with_idempotency_key(key);
+        for good in [
+            "6f1c1b2e-4d0a-4c1e-9a4b-000000000001",
+            "00000000-0000-0000-0000-000000000000",
+            // Either case of a hexadecimal digit, as a UUID may be written.
+            "6F1C1B2E-4D0A-4C1E-9A4B-000000000001",
+        ] {
+            assert_eq!(key(good).unwrap().idempotency_key(), Some(good), "{good}");
+        }
+        // Anything else is not a UUID, whatever its length.
+        let thirty_six = "k".repeat(MAX_IDEMPOTENCY_KEY_BYTES);
+        let thirty_seven = "k".repeat(MAX_IDEMPOTENCY_KEY_BYTES + 1);
+        for bad in [
+            "",
+            thirty_six.as_str(),
+            thirty_seven.as_str(),
+            "6f1c1b2e4d0a4c1e9a4b000000000001",
+            "6f1c1b2e-4d0a-4c1e-9a4b-00000000001",
+            "6f1c1b2e-4d0a-4c1e-9a4b-0000000000011",
+            "6f1c1b2e_4d0a_4c1e_9a4b_000000000001",
+            "6f1c1b2e-4d0a-4c1e-9a4b-00000000000g",
+            "{6f1c1b2e-4d0a-4c1e-9a4b-000000000001}",
+            "urn:uuid:6f1c1b2e-4d0a-4c1e-9a4b-000000000001",
+        ] {
+            assert_eq!(key(bad), Err(Error::InvalidIdempotencyKey), "{bad}");
+        }
     }
 
     #[test]

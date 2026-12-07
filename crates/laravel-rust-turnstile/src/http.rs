@@ -2,26 +2,71 @@
 
 use std::time::{Duration, Instant};
 
-use laravel::http::client;
-use laravel_rust_turnstile_core::{MAX_RESPONSE_BYTES, SiteverifyRequest, SiteverifyResponse};
-use tokio::time::timeout;
+use laravel::http::client::reqwest;
+use laravel_rust_turnstile_core::{
+    MAX_RESPONSE_BYTES, SiteverifyRequest, SiteverifyResponse, is_loopback_endpoint,
+};
 
 use crate::TurnstileConfig;
+
+/// Builds the HTTP client the verification is sent with.
+///
+/// It is this package's own, so nothing of the application's client applies to it: no hook, no
+/// fake and no setting can see the request or answer it. A request is never redirected, and one
+/// attempt is one request on the wire: this crate alone decides what is tried again.
+///
+/// # Errors
+///
+/// The client could not be built.
+pub(crate) fn transport(config: &TurnstileConfig) -> Result<reqwest::Client, reqwest::Error> {
+    install_tls_provider();
+    let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .connect_timeout(*config.connect_timeout);
+    // A loopback endpoint is a local server standing in for Cloudflare. A proxy the environment
+    // names would come between the two, and read the request.
+    if is_loopback_endpoint(&config.endpoint) {
+        builder = builder.no_proxy();
+    }
+    builder.build()
+}
+
+/// Makes sure the process has a TLS crypto provider, as Laravel does when it creates an
+/// application.
+///
+/// The framework's reqwest comes without one, and building any client without it panics, for a
+/// plain `http` address as much as for `https`. A client made by hand, before or without an
+/// application, would meet that. The provider is the framework's own, and it is installed only
+/// when the process has none, so one the application chose first stays.
+fn install_tls_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        // Another thread may have installed one in between. Then this call is not needed, and
+        // its refusal is not an error.
+        //
+        // rustls deprecates `ring` for having no post-quantum algorithms. It is the provider the
+        // framework installs, and a process should keep to one TLS stack.
+        #[allow(deprecated, reason = "the provider the framework installs")]
+        let provider = rustls::crypto::ring::default_provider();
+        let _ = provider.install_default();
+    }
+}
 
 /// What went wrong before a verdict could be read. None of it is shown to a visitor: every case
 /// becomes `internal-error`.
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) enum AttemptError {
-    /// No response arrived: the host could not be reached, TLS failed, or the attempt ran out of time.
+    /// No verdict arrived: the host could not be reached, TLS failed, the connection broke, or the
+    /// attempt ran out of time.
     Connection,
-    /// A response arrived with this status. `retry_after` is what its `Retry-After` header asks
-    /// for, when that is a number of seconds.
+    /// A reply arrived with this status. `retry_after` is what its `Retry-After` header asks for,
+    /// when that is a number of seconds.
     Status {
         status: u16,
         retry_after: Option<Duration>,
     },
-    /// The reply could not be read as a `siteverify` reply. The text says why, and is logged.
+    /// The reply could not be read as a `siteverify` reply. The text says which rule it broke.
     Malformed(&'static str),
 }
 
@@ -48,78 +93,56 @@ impl AttemptError {
     }
 }
 
-/// Reads one reply: its status, and a body of at most [`MAX_RESPONSE_BYTES`].
-///
-/// The framework's stream bounds each wait for a chunk, not the whole body, so this reads under
-/// `deadline` and stops at the size cap by itself.
-async fn read_reply(
-    response: client::StreamedResponse,
-    deadline: Instant,
-) -> Result<(u16, Vec<u8>), AttemptError> {
-    use laravel::stream::StreamExt;
-
-    let status = response.status().as_u16();
-    // Not the status this crate reads a verdict from: stop here without the body.
-    if status != 200 {
-        return Err(AttemptError::Status {
-            status,
-            retry_after: retry_after_seconds(response.header("retry-after")),
-        });
-    }
-    let left = deadline.saturating_duration_since(Instant::now());
-    let mut chunks = response.chunks();
-    let mut body = Vec::new();
-    let read = timeout(left, async {
-        while let Some(chunk) = chunks.next().await {
-            let chunk = chunk.map_err(|_| AttemptError::Connection)?;
-            if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
-                return Err(AttemptError::Malformed("larger than 64 KiB"));
-            }
-            body.extend_from_slice(&chunk);
-        }
-        Ok(())
-    })
-    .await;
-    match read {
-        Ok(Ok(())) => Ok((status, body)),
-        Ok(Err(error)) => Err(error),
-        // The whole body did not arrive in time.
-        Err(_) => Err(AttemptError::Connection),
-    }
+/// The moment a span of time starting at `start` ends. A span too long for the clock ends at
+/// once, so a verification fails closed where an unchecked sum would panic.
+fn deadline(start: Instant, span: Duration) -> Instant {
+    start.checked_add(span).unwrap_or(start)
 }
 
-/// One attempt: send the form, read the reply.
-/// One attempt: send the form, read the reply. It takes at most `timeout`, or the time left
-/// before `deadline`, whichever is shorter, so a verification ends within its total time.
+/// One attempt: send the form, read the reply. It ends within `budget`.
 async fn attempt(
+    transport: &reqwest::Client,
     endpoint: &str,
     request: &SiteverifyRequest,
     secret: &laravel_rust_turnstile_core::SecretKey,
-    config: &TurnstileConfig,
-    deadline: Instant,
+    budget: Duration,
 ) -> Result<SiteverifyResponse, AttemptError> {
-    let left = deadline.saturating_duration_since(Instant::now());
-    if left.is_zero() {
-        return Err(AttemptError::Connection);
-    }
-    let budget = (*config.timeout).min(left);
-    let attempt_deadline = Instant::now() + budget;
-    // A client of its own, so the application's redirects and hooks do not apply to this request.
-    let pending = client::Client::new()
-        .connect_timeout(*config.connect_timeout)
+    // The form borrows the secret, so no second copy of it is made. It is the encoding PHP's
+    // `Http::asForm()->post()` makes, and the one the framework's own client uses.
+    let form =
+        serde_urlencoded::to_string(request.form(secret)).map_err(|_| AttemptError::Malformed("form"))?;
+    let mut response = transport
         .post(endpoint)
-        .form(request.form(secret))
-        .accept_json()
-        // Each wait for a chunk is bounded by the budget; `read_reply` bounds the whole read.
+        .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        // The two headers PHP sends: `Http::asForm()->acceptJson()`.
+        .header(reqwest::header::ACCEPT, "application/json")
+        .body(form)
+        // The whole attempt: connecting, the reply's head and its body.
         .timeout(budget)
-        .configure_transport(|transport| transport.redirect(client::reqwest::redirect::Policy::none()));
-
-    let response = timeout(budget, pending.stream())
+        .send()
         .await
-        .map_err(|_| AttemptError::Connection)?
         .map_err(|_| AttemptError::Connection)?;
-    let (status, body) = read_reply(response, attempt_deadline).await?;
-    // The status is 200 here, so a status error cannot come back.
+    let status = response.status().as_u16();
+    if status != 200 {
+        // A verdict is read only from 200, so the body is not read.
+        return Err(AttemptError::Status {
+            status,
+            retry_after: retry_after_seconds(
+                response
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|value| value.to_str().ok()),
+            ),
+        });
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| AttemptError::Connection)? {
+        if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
+            // Stop reading: what is left may be far larger than the cap.
+            return Err(AttemptError::Malformed("larger than 64 KiB"));
+        }
+        body.extend_from_slice(&chunk);
+    }
     SiteverifyResponse::parse(status, &body).map_err(|_| AttemptError::Malformed("malformed"))
 }
 
@@ -131,23 +154,20 @@ async fn attempt(
 /// A retry sends the same `idempotency_key`, so Cloudflare can tell a repeated request from a reused
 /// token. The key is made here when the caller gave none and there is more than one attempt.
 pub(crate) async fn siteverify(
+    transport: &reqwest::Client,
     request: SiteverifyRequest,
     secret: &laravel_rust_turnstile_core::SecretKey,
     config: &TurnstileConfig,
 ) -> SiteverifyResponse {
-    // One key for every attempt of this verification, so Cloudflare can tell a repeated request
-    // from a reused token. A UUID is 36 bytes of ASCII, which is always a valid key.
     let request = if config.attempts > 1 && request.idempotency_key().is_none() {
-        match request
-            .clone()
-            .with_idempotency_key(laravel::str::uuid().to_string())
-        {
+        // One key for every attempt of this verification.
+        match request.with_idempotency_key(laravel::str::uuid().to_string()) {
             Ok(request) => request,
-            Err(error) => {
-                // Cannot happen with a UUID; if it does, go on without a key rather than without
-                // a verification.
-                tracing::debug!(?error, "turnstile: sending without an idempotency key");
-                request
+            // Not reached: a UUID is one of the shapes the key takes. Without its key a retried
+            // request would read as a reused token, so the token fails here instead.
+            Err(_) => {
+                tracing::error!("turnstile: a made idempotency key was refused; failing closed");
+                return SiteverifyResponse::internal_error();
             }
         }
     } else {
@@ -155,17 +175,29 @@ pub(crate) async fn siteverify(
     };
 
     // One deadline for the whole verification. Every attempt is cut short by it.
-    let start = Instant::now();
-    let deadline = start + *config.total_timeout;
+    let deadline = deadline(Instant::now(), *config.total_timeout);
     let mut last = AttemptError::Connection;
     for number in 1..=config.attempts {
-        match attempt(&config.endpoint, &request, secret, config, deadline).await {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let result = if left.is_zero() {
+            Err(AttemptError::Connection)
+        } else {
+            attempt(
+                transport,
+                &config.endpoint,
+                &request,
+                secret,
+                (*config.timeout).min(left),
+            )
+            .await
+        };
+        match result {
             Ok(response) => return response,
             Err(error) => {
-                // The reason is logged, and never a byte of the reply.
+                // The reason is a fixed word or number, and never a byte of the reply.
                 let reason = match &error {
                     AttemptError::Malformed(reason) => *reason,
-                    AttemptError::Connection => "no reply",
+                    AttemptError::Connection => "no verdict arrived",
                     AttemptError::Status { .. } => "status",
                 };
                 tracing::debug!(attempt = number, reason, "turnstile: attempt failed");
@@ -247,5 +279,28 @@ mod tests {
         assert_eq!(retry_after_seconds(Some("Wed, 21 Oct 2026 07:28:00 GMT")), None);
         assert_eq!(retry_after_seconds(Some("-1")), None);
         assert_eq!(retry_after_seconds(None), None);
+    }
+
+    #[test]
+    fn a_deadline_no_clock_can_count_to_is_now() {
+        let start = Instant::now();
+        assert_eq!(
+            deadline(start, Duration::from_secs(30)),
+            start + Duration::from_secs(30)
+        );
+        assert_eq!(deadline(start, Duration::MAX), start);
+    }
+
+    #[test]
+    fn a_transport_never_redirects_and_ignores_a_proxy_on_loopback() {
+        let config = |endpoint: &str| TurnstileConfig {
+            endpoint: endpoint.to_owned(),
+            ..TurnstileConfig::default()
+        };
+        // The client builds for the endpoint Cloudflare names and for a loopback one. The rules
+        // it is built with are proven by the tests against a local server.
+        assert!(transport(&config(laravel_rust_turnstile_core::SITEVERIFY_URL)).is_ok());
+        assert!(transport(&config("http://127.0.0.1:9/siteverify")).is_ok());
+        assert!(transport(&config("http://[::1]:9/siteverify")).is_ok());
     }
 }

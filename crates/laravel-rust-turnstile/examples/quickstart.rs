@@ -22,8 +22,8 @@ pub struct ContactForm {
 }
 
 /// The page with the widget. Its template calls `turnstile_scripts()` in the head, to load
-/// Cloudflare's script, and `turnstile_widget()` inside the form, to render the widget with the
-/// configured site key.
+/// Cloudflare's script, and `turnstile_widget(data_action="contact")` inside the form, to render the
+/// widget with the configured site key and the action the rule expects.
 async fn contact() -> laravel::view::View {
     laravel::view::view("contact", laravel::view::data! { title => "Contact" })
 }

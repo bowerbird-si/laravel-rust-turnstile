@@ -2132,8 +2132,10 @@ version = "0.1.0"
 dependencies = [
  "laravel-rust",
  "laravel-rust-turnstile-core",
+ "rustls",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "thiserror",
  "tokio",
  "tracing",

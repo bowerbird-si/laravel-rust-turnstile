@@ -66,7 +66,8 @@ pub const MAX_TOKEN_BYTES: usize = 2048;
 /// bytes; anything larger is not a reply.
 pub const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
-/// The longest `idempotency_key`, in bytes. Cloudflare asks for a UUID.
+/// The length of an `idempotency_key` in bytes: a UUID in its hyphenated form, which is what
+/// Cloudflare asks for.
 pub const MAX_IDEMPOTENCY_KEY_BYTES: usize = 36;
 
 /// Cloudflare's published test keys. They pass or fail on purpose, on any hostname, and never
@@ -112,6 +113,26 @@ pub fn is_retryable_status(status: u16) -> bool {
     status == 408 || status == 429 || (500..600).contains(&status)
 }
 
+/// Whether a `siteverify` endpoint is `http` on a loopback address: `127.0.0.1`, `::1` or
+/// `localhost`. Only a local server standing in for Cloudflare uses it.
+///
+/// The address is read the way the HTTP client reads it, with the same URL parser, so a host
+/// written in an unusual form is judged by where it really points.
+#[doc(hidden)]
+#[must_use]
+pub fn is_loopback_endpoint(endpoint: &str) -> bool {
+    let Ok(url) = url::Url::parse(endpoint) else {
+        return false;
+    };
+    url.scheme() == "http"
+        && match url.host() {
+            Some(url::Host::Domain(host)) => host == "localhost",
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            None => false,
+        }
+}
+
 /// Whether a `siteverify` endpoint may be used: `https` anywhere, or `http` on a loopback
 /// address, so a local test server can stand in for Cloudflare. Cleartext to any other host would
 /// send the secret key where anyone could read it.
@@ -121,19 +142,8 @@ pub fn is_retryable_status(status: u16) -> bool {
 #[doc(hidden)]
 #[must_use]
 pub fn is_allowed_endpoint(endpoint: &str) -> bool {
-    let Ok(url) = url::Url::parse(endpoint) else {
-        return false;
-    };
-    match url.scheme() {
-        "https" => url.host_str().is_some(),
-        "http" => match url.host() {
-            Some(url::Host::Domain(host)) => host == "localhost",
-            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-            None => false,
-        },
-        _ => false,
-    }
+    is_loopback_endpoint(endpoint)
+        || url::Url::parse(endpoint).is_ok_and(|url| url.scheme() == "https" && url.host_str().is_some())
 }
 
 /// An invalid key, token or attribute. The message never contains a secret or a token.
@@ -152,8 +162,8 @@ pub enum Error {
     /// The token is longer than [`MAX_TOKEN_BYTES`] or not printable ASCII.
     #[error("the Turnstile token is too long or not printable ASCII")]
     InvalidToken,
-    /// The key is empty, longer than [`MAX_IDEMPOTENCY_KEY_BYTES`] or not printable ASCII.
-    #[error("the Turnstile idempotency key is not a short printable string")]
+    /// The key is not a UUID in its hyphenated form.
+    #[error("the Turnstile idempotency key is not a UUID")]
     InvalidIdempotencyKey,
     /// The reply did not have status 200.
     #[error("Turnstile replied with status {0}")]
@@ -179,6 +189,9 @@ pub enum Error {
     /// A callback name is not a JavaScript identifier.
     #[error("a callback name must match ^[A-Za-z_][A-Za-z0-9_]*$")]
     InvalidCallbackName,
+    /// A callback attribute was given with no value, so it names no function.
+    #[error("the callback attribute `{0}` needs a function name")]
+    CallbackNeedsName(String),
 }
 
 #[cfg(test)]

@@ -22,17 +22,22 @@ minijinja = ["laravel-rust/minijinja"]
 
 [dependencies]
 laravel-rust = { version = "0.2", default-features = false }
-laravel-rust-turnstile-core = { path = "../laravel-rust-turnstile-core" }
+# The version is the workspace version: the two crates release together, and a published crate
+# needs a version requirement on its dependency.
+laravel-rust-turnstile-core = { version = "0.1.0", path = "../laravel-rust-turnstile-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The encoding of the form the request is sent as. It is already in the dependency tree: the
+# framework's HTTP client encodes forms with it.
+serde_urlencoded = "0.7"
+# To install a TLS crypto provider before the HTTP client is built, as the framework does when
+# it creates an application. It is the framework's own, and the same crate instance.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 thiserror = "2"
 tokio = { version = "1", features = ["time"] }
 tracing = "0.1"
 
 [dev-dependencies]
-# Path only, without a version: a version here makes the first publish look the crate up on
-# crates.io before it exists.
-laravel-rust-turnstile-core = { path = "../laravel-rust-turnstile-core" }
 laravel-rust = { version = "0.2", default-features = false, features = ["database-sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util"] }
 

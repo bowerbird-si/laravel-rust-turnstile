@@ -15,6 +15,7 @@ use serde_json::json;
 
 mod support;
 
+use support::server::{Server, Step, pass};
 use support::{TEST_SECRET, TEST_SITE_KEY, case, group, render};
 
 const FIELD: &str = "cf-turnstile-response";
@@ -29,15 +30,12 @@ async fn client() -> TurnstileClient {
 async fn the_client_is_one_scoped_service_named_by_the_interface() {
     // client_interface_binding: PHP binds ClientInterface to a scoped Client, so two resolutions
     // give the same instance. The port registers one TurnstileClient per application.
-    let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+    let server = Server::start(vec![pass(), pass()]);
+    let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
     application
         .scope(async || {
             let first = client().await;
             let second = client().await;
-            let http = laravel::http::client::fake().with(
-                "challenges.cloudflare.com/*",
-                json!({ "success": true, "error-codes": [] }),
-            );
             assert!(first.siteverify("tok").await.is_success());
             assert!(second.siteverify("tok").await.is_success());
             // A fake installed through one handle is seen by the other: they share their state.
@@ -46,9 +44,11 @@ async fn the_client_is_one_scoped_service_named_by_the_interface() {
                 second.siteverify("tok").await.error_codes(),
                 [ErrorCode::InvalidInputResponse]
             );
-            http.assert_sent_count(2);
         })
         .await;
+    // Two requests reached the server. A third, the faked one, would have read a pass and
+    // passed, and the fake's failure says it was the fake that answered.
+    server.assert_sent_count(2);
 }
 
 #[test]
@@ -108,14 +108,11 @@ async fn the_response_shape_is_php_s() {
 #[tokio::test]
 async fn the_facade_entry_points_have_their_equivalents() {
     // facade_dummy, facade_fake, facade_fake_fail, facade_siteverify_success
-    let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+    let server = Server::start(vec![pass()]);
+    let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
     application
         .scope(async || {
             assert_eq!(DUMMY_TOKEN, "XXXX.DUMMY.TOKEN.XXXX", "facade_dummy");
-            let http = laravel::http::client::fake().with(
-                "challenges.cloudflare.com/*",
-                json!({ "success": true, "error-codes": [] }),
-            );
             assert!(
                 client()
                     .await
@@ -123,7 +120,6 @@ async fn the_facade_entry_points_have_their_equivalents() {
                     .await
                     .is_success()
             );
-            http.assert_sent_count(1);
 
             let fake = testing::fake().await.unwrap();
             assert_eq!(
@@ -149,6 +145,9 @@ async fn the_facade_entry_points_have_their_equivalents() {
             );
         })
         .await;
+    // One request reached the server, before the fake was installed. The two the fake answered
+    // did not: the server has no second reply, so either would have failed instead.
+    server.assert_sent_count(1);
 }
 
 // ------------------------------------------------------------------ the client on the wire
@@ -160,16 +159,16 @@ async fn a_failure_with_no_codes_is_still_a_failure() {
         json!({ "success": false, "error-codes": [] }),
         json!({ "success": false }),
     ] {
-        let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+        let server = Server::start(vec![Step::json(200, body.clone())]);
+        let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
         application
             .scope(async || {
-                let http = laravel::http::client::fake().with("challenges.cloudflare.com/*", body.clone());
                 let response = client().await.siteverify("tok").await;
                 assert!(!response.is_success(), "{body}");
                 assert!(response.error_codes().is_empty(), "{body}");
-                http.assert_sent_count(1);
             })
             .await;
+        server.assert_sent_count(1);
     }
 }
 
@@ -178,17 +177,15 @@ async fn the_content_type_does_not_decide() {
     // siteverify_text_html_content_type, siteverify_no_content_type: the body is read whatever its
     // Content-Type, as PHP reads it.
     for content_type in [Some("text/html"), None] {
-        let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+        let mut reply = Step::json(200, json!({ "success": true }));
+        if let Some(content_type) = content_type {
+            reply = reply.with_header("Content-Type", content_type);
+        }
+        // The reply has a Content-Type only where the case gives one.
+        let server = Server::start(vec![reply]);
+        let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
         application
             .scope(async || {
-                let mut reply = laravel::http::client::response()
-                    .status(200)
-                    .json(json!({ "success": true }));
-                if let Some(content_type) = content_type {
-                    reply = reply.header("content-type", content_type);
-                }
-                // The fake stays alive until the end of the scope, so it answers the request.
-                let _http = laravel::http::client::fake().with("challenges.cloudflare.com/*", reply);
                 assert!(
                     client().await.siteverify("tok").await.is_success(),
                     "Content-Type {content_type:?}"
@@ -201,54 +198,46 @@ async fn the_content_type_does_not_decide() {
 #[tokio::test]
 async fn a_reply_over_the_cap_is_not_read_as_a_pass() {
     // siteverify_oversized_body
-    let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+    let padding = "x".repeat(laravel_rust_turnstile::MAX_RESPONSE_BYTES);
+    let body = format!(r#"{{"success":true,"error-codes":[],"padding":"{padding}"}}"#);
+    let server = Server::start(vec![Step::body(200, body)]);
+    let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
     application
         .scope(async || {
-            let padding = "x".repeat(laravel_rust_turnstile::MAX_RESPONSE_BYTES);
-            let body = format!(r#"{{"success":true,"error-codes":[],"padding":"{padding}"}}"#);
-            let http = laravel::http::client::fake().with(
-                "challenges.cloudflare.com/*",
-                laravel::http::client::response().status(200).body(body),
-            );
             let response = client().await.siteverify("tok").await;
             assert_eq!(response.error_codes(), [ErrorCode::InternalError]);
-            http.assert_sent_count(1);
         })
         .await;
+    server.assert_sent_count(1);
 }
 
 #[tokio::test]
 async fn a_redirect_is_not_followed() {
     // siteverify_http_302: PHP follows the redirect. The port does not.
-    let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+    let target = Server::start(vec![pass()]);
+    let location = format!("http://{}/redirect", target.address());
+    let server = Server::start(vec![Step::json(302, json!({})).with_header("Location", location)]);
+    let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
     application
         .scope(async || {
-            let http = laravel::http::client::fake().with(
-                "challenges.cloudflare.com/*",
-                laravel::http::client::response()
-                    .status(302)
-                    .header("location", "https://example.com/redirect")
-                    .body(""),
-            );
             let response = client().await.siteverify("tok").await;
             assert_eq!(response.error_codes(), [ErrorCode::InternalError]);
-            // PHP records eighteen requests here. The port makes one.
-            http.assert_sent_count(1);
         })
         .await;
+    // PHP records eighteen requests here. The port makes one, and the target gets none: it has
+    // a pass ready, which a followed redirect would have read.
+    server.assert_sent_count(1);
+    target.assert_nothing_sent();
 }
 
 #[tokio::test]
 async fn an_empty_or_special_token_needs_no_request() {
     // siteverify_empty_token, siteverify_long_token_2048, siteverify_unicode_token,
     // siteverify_control_char_token
-    let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+    let server = Server::start(vec![pass()]);
+    let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
     application
         .scope(async || {
-            let http = laravel::http::client::fake().with(
-                "challenges.cloudflare.com/*",
-                json!({ "success": true, "error-codes": [] }),
-            );
             let client = client().await;
             // PHP sends an empty token. The port does not send it, and reports it missing.
             assert_eq!(
@@ -257,7 +246,6 @@ async fn an_empty_or_special_token_needs_no_request() {
             );
             // A 2048-byte token is a valid length, and is sent.
             assert!(client.siteverify(&"a".repeat(2048)).await.is_success());
-            http.assert_sent_count(1);
             // Multibyte and control characters cannot be a token. PHP sends them; the port does
             // not.
             assert_eq!(
@@ -268,26 +256,32 @@ async fn an_empty_or_special_token_needs_no_request() {
                 client.siteverify("a\tb\nc\r\0d\u{b}e").await.error_codes(),
                 [ErrorCode::InvalidInputResponse]
             );
-            http.assert_sent_count(1);
         })
         .await;
+    // One request: the 2048-byte token, and no other. The server has one pass, so a request
+    // for any of the others would have got a closed connection and a failure.
+    server.assert_sent_count(1);
+    assert_eq!(
+        server.sent()[0].field("response").as_deref().map(str::len),
+        Some(2048)
+    );
 }
 
 #[tokio::test]
 async fn without_a_secret_the_dummy_token_is_still_available_and_nothing_is_sent() {
     // siteverify_missing_config_secret, siteverify_dummy_token
     assert_eq!(DUMMY_TOKEN, "XXXX.DUMMY.TOKEN.XXXX");
-    let application = support::app(&[], "");
+    let server = Server::start(vec![]);
+    let application = support::app_at(&server, &[], "");
     application
         .scope(async || {
-            let http = laravel::http::client::fake().prevent_stray_requests();
             assert_eq!(
                 client().await.siteverify("tok").await.error_codes(),
                 [ErrorCode::MissingInputSecret]
             );
-            http.assert_nothing_sent();
         })
         .await;
+    server.assert_nothing_sent();
 }
 
 // ------------------------------------------------------------------ rule details

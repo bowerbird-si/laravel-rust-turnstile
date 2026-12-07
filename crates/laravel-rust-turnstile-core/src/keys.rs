@@ -94,9 +94,10 @@ impl SecretKey {
     /// [`Error::InvalidSecretKey`] when `key` is empty, longer than 256 bytes or outside printable
     /// ASCII.
     pub fn new(key: impl Into<String>) -> Result<Self, Error> {
-        let key = key.into();
+        // Wrap first, so a candidate that is refused is zeroed when it is dropped too.
+        let key = Zeroizing::new(key.into());
         if is_printable_ascii(&key, 256) {
-            Ok(Self(Zeroizing::new(key)))
+            Ok(Self(key))
         } else {
             Err(Error::InvalidSecretKey)
         }

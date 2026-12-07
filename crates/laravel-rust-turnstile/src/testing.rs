@@ -1,6 +1,7 @@
 //! Helpers for testing forms that use Turnstile. PHP: `Testing\FakeClient` and `Turnstile::fake()`.
 //!
-//! Each test's application has its own client, so a fake never reaches another test.
+//! Each test's application has its own client, so a fake never reaches another test. A fake
+//! installs only in the testing environment, `APP_ENV=testing`.
 //!
 //! ```
 //! use laravel::validation::{Rule, Rules};
@@ -154,18 +155,22 @@ impl TurnstileFake {
 
 /// Installs a passing fake on this application's client.
 ///
-/// It refuses in production (`APP_ENV=production`, the default when the variable is unset): a
-/// fake passes every token, so a call left in a route would open the form to everyone.
+/// It refuses outside the testing environment (`APP_ENV=testing`): a fake passes every token,
+/// so a call left in a route would open the form to everyone. A name that is merely not
+/// `production`, such as a misspelt one, does not take a fake either.
 ///
 /// # Errors
 ///
-/// The client cannot be resolved, or the application runs in production.
+/// The client cannot be resolved, or the application does not run in the testing environment.
 pub async fn fake() -> laravel::Result<TurnstileFake> {
     let client = (*laravel::resolve::<TurnstileClient>().await?).clone();
-    if laravel::config().app.env.is_production() {
+    if !matches!(
+        laravel::config().app.env,
+        laravel::config::app::Environment::Testing
+    ) {
         return Err(laravel::abort_with(
             500,
-            "the Turnstile fake cannot be installed in production",
+            "the Turnstile fake can only be installed in the testing environment (APP_ENV=testing)",
         ));
     }
     client.set_fake(Some(FakeState::default()));

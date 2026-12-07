@@ -1,9 +1,21 @@
 //! One Laravel application per fixture case, with a view the template tests can render.
+//!
+//! Each test file uses part of this module, so an item one of them leaves out is not dead code.
+#![allow(
+    dead_code,
+    reason = "each test file shares one support module and uses part of it"
+)]
 
 use std::path::{Path, PathBuf};
 
+use laravel::config::Env;
 use laravel::foundation::{Application, ApplicationBuilder};
-use laravel_rust_turnstile::TurnstileServiceProvider;
+use laravel::routing::Router;
+use laravel_rust_turnstile::{TurnstileConfig, TurnstileServiceProvider};
+
+pub mod server;
+
+pub use server::Server;
 
 /// The published test secret, as the fixtures use it.
 pub const TEST_SECRET: &str = "1x0000000000000000000000000000000AA";
@@ -14,22 +26,68 @@ pub const TEST_SITE_KEY: &str = "1x00000000000000000000AA";
 /// An application with the provider registered, one view named `probe` whose text is `template`,
 /// and the `TURNSTILE_*` variables from `vars`.
 ///
-/// No variable reaches it from the process, so a case sees only what it sets.
+/// No variable reaches it from the process, so a case sees only what it sets. Its verification
+/// goes to Cloudflare's address: a case that needs a server of its own takes [`app_at`].
+#[must_use]
 pub fn app(vars: &[(&str, &str)], template: &str) -> Application {
+    application(None, vars, "probe", template, None)
+}
+
+/// [`app`](app), with the verification sent to `server` instead of Cloudflare.
+///
+/// The endpoint is a setting of the config section, not a variable, so it is set through the
+/// application's configuration.
+#[must_use]
+pub fn app_at(server: &Server, vars: &[(&str, &str)], template: &str) -> Application {
+    application(Some(server.endpoint()), vars, "probe", template, None)
+}
+
+/// What adds a test's routes to the web group.
+pub type Routes = Box<dyn FnOnce(&mut Router)>;
+
+/// An application with the provider, the variables `vars`, one view named `view` whose text is
+/// `template`, and the routes `routes` adds to the web group. Its verification goes to `endpoint`
+/// when one is given, and to Cloudflare otherwise.
+pub fn application(
+    endpoint: Option<&str>,
+    vars: &[(&str, &str)],
+    view: &str,
+    template: &str,
+    routes: Option<Routes>,
+) -> Application {
+    application_configured(endpoint, vars, view, template, routes, |builder| builder)
+}
+
+/// [`application`](application), after `configure` has had the builder: for a setting a test adds
+/// to the application itself, such as a field it keeps out of the old input.
+pub fn application_configured(
+    endpoint: Option<&str>,
+    vars: &[(&str, &str)],
+    view: &str,
+    template: &str,
+    routes: Option<Routes>,
+    configure: impl FnOnce(ApplicationBuilder) -> ApplicationBuilder,
+) -> Application {
     let root = std::env::temp_dir().join(format!(
         "laravel-rust-turnstile-test-{}-{}",
         std::process::id(),
         COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
-    write_view(&root, template);
-    builder(vars, &root).create()
+    write_view(&root, view, template);
+    configure(builder(endpoint, vars, routes, &root)).create()
 }
 
 static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-fn builder(vars: &[(&str, &str)], root: &Path) -> ApplicationBuilder {
-    Application::configure()
-        .replace_env(laravel::config::Env::from_iter([
+fn builder(
+    endpoint: Option<&str>,
+    vars: &[(&str, &str)],
+    routes: Option<Routes>,
+    root: &Path,
+) -> ApplicationBuilder {
+    let endpoint = endpoint.map(str::to_owned);
+    let builder = Application::configure()
+        .replace_env(Env::from_iter([
             ("APP_BASE_PATH", root.to_string_lossy().to_string()),
             (
                 "APP_KEY",
@@ -38,15 +96,27 @@ fn builder(vars: &[(&str, &str)], root: &Path) -> ApplicationBuilder {
             ("APP_ENV", "testing".to_owned()),
         ]))
         .with_envs(vars.iter().copied())
+        .with_config(move |config, _env| {
+            if let Some(endpoint) = endpoint {
+                // The section is there: the providers have added theirs by now.
+                config.section_mut::<TurnstileConfig>().endpoint = endpoint;
+            }
+        })
         .with_providers(|providers| {
             providers.add(TurnstileServiceProvider::new());
-        })
+        });
+    match routes {
+        Some(routes) => builder.with_routing(move |routing, _config| {
+            routing.web(routes);
+        }),
+        None => builder,
+    }
 }
 
-fn write_view(root: &Path, template: &str) {
+fn write_view(root: &Path, name: &str, template: &str) {
     let views = root.join("resources/views");
     std::fs::create_dir_all(&views).expect("a view directory");
-    std::fs::write(views.join("probe.html"), template).expect("a view file");
+    std::fs::write(views.join(format!("{name}.html")), template).expect("a view file");
 }
 
 /// Renders the `probe` view, or returns the template error.

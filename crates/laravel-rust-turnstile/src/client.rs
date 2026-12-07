@@ -6,7 +6,7 @@ use laravel_rust_turnstile_core::{
     Error, ErrorCode, Expectations, Rejection, SiteverifyRequest, SiteverifyResponse,
 };
 
-use crate::{TurnstileConfig, http, testing::FakeState};
+use crate::{ConfigError, SecretKeySetting, TurnstileConfig, http, testing::FakeState};
 
 /// Verifies Turnstile tokens for an application.
 ///
@@ -18,7 +18,7 @@ use crate::{TurnstileConfig, http, testing::FakeState};
 /// use laravel_rust_turnstile::{TurnstileClient, TurnstileConfig, DUMMY_TOKEN};
 ///
 /// # async fn example() {
-/// let client = TurnstileClient::new(TurnstileConfig::default());
+/// let client = TurnstileClient::new(TurnstileConfig::default()).expect("the default settings are valid");
 /// let response = client.siteverify(DUMMY_TOKEN).await;
 /// assert_eq!(response.error_codes(), [laravel_rust_turnstile::ErrorCode::MissingInputSecret]);
 /// # }
@@ -30,6 +30,9 @@ pub struct TurnstileClient {
 
 struct Inner {
     config: TurnstileConfig,
+    /// This package's own HTTP client, built from the settings. Nothing of the application's
+    /// client applies to it.
+    transport: laravel::http::client::reqwest::Client,
     /// The fake a test installed, and the tokens it was asked to verify.
     fake: Mutex<Option<FakeState>>,
 }
@@ -45,14 +48,26 @@ impl std::fmt::Debug for TurnstileClient {
 
 impl TurnstileClient {
     /// A client for an application with these settings.
-    #[must_use]
-    pub fn new(config: TurnstileConfig) -> Self {
-        Self {
+    ///
+    /// The settings are checked, so no client can be made that would send the secret to an
+    /// endpoint the rule in [`TurnstileConfig::validate`] refuses. The checks that depend on the
+    /// environment are left to the service provider, which runs them when the application boots.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] when a setting is wrong, or when the HTTP client could not be built.
+    pub fn new(config: TurnstileConfig) -> Result<Self, ConfigError> {
+        config.validate(false)?;
+        // The endpoint has just been checked, so its proxy rule is applied to an endpoint that
+        // passed.
+        let transport = http::transport(&config).map_err(ConfigError::transport)?;
+        Ok(Self {
             inner: Arc::new(Inner {
+                transport,
                 config,
                 fake: Mutex::new(None),
             }),
-        }
+        })
     }
 
     /// The settings.
@@ -72,11 +87,7 @@ impl TurnstileClient {
     /// Nothing is sent when the token is empty, not printable ASCII, longer than 2048 bytes, or
     /// when no secret is configured. The token fails in each case.
     ///
-    /// # Panics
-    ///
-    /// Outside an application. The request goes through the framework's HTTP client, which works
-    /// in a request, in a command and in [`Application::scope`](laravel::Application::scope). The
-    /// validation rule always runs inside a request.
+    /// It needs no application, only an async runtime: a command or a queue job can call it.
     pub async fn siteverify(&self, token: &str) -> SiteverifyResponse {
         match SiteverifyRequest::new(token) {
             Ok(request) => self.siteverify_with(request).await,
@@ -104,12 +115,22 @@ impl TurnstileClient {
             return response;
         }
 
-        let Some(secret) = self.inner.config.secret_key.as_ref() else {
+        let secret = match &self.inner.config.secret_key {
+            SecretKeySetting::Set(secret) => secret,
             // PHP: resolving the client without a secret throws. Here every token fails instead.
-            tracing::error!("turnstile: no secret key is configured; every token fails");
-            return SiteverifyResponse::failure([ErrorCode::MissingInputSecret]);
+            SecretKeySetting::Missing => {
+                tracing::error!("turnstile: no secret key is configured; every token fails");
+                return SiteverifyResponse::failure([ErrorCode::MissingInputSecret]);
+            }
+            SecretKeySetting::Invalid => {
+                // The value is never logged.
+                tracing::error!(
+                    "turnstile: TURNSTILE_SECRET_KEY is set, but it is not a usable key; every token fails"
+                );
+                return SiteverifyResponse::failure([ErrorCode::InvalidInputSecret]);
+            }
         };
-        http::siteverify(request, secret, &self.inner.config).await
+        http::siteverify(&self.inner.transport, request, secret, &self.inner.config).await
     }
 
     /// [`siteverify`](Self::siteverify), then checks a pass against `expect`.

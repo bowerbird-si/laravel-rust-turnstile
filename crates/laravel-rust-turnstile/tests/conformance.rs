@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 mod support;
 
+use support::server::{Server, Step, fail, pass};
 use support::{TEST_SECRET, TEST_SITE_KEY, case, group, render};
 
 const FIELD: &str = "cf-turnstile-response";
@@ -175,38 +176,40 @@ async fn a_fake_pass_satisfies_the_rule_s_expectations() {
 }
 
 #[tokio::test]
-async fn the_fake_refuses_to_install_in_production() {
+async fn the_fake_refuses_to_install_outside_the_testing_environment() {
     // Not a fixture case. PHP's fake can be installed anywhere. A fake that passes every token
-    // must not be one forgotten call away from an open form, so it refuses in production.
-    let application = support::app(
-        &[
-            ("APP_ENV", "production"),
-            ("TURNSTILE_SITE_KEY", "0x4AAAAAAA-site-key"),
-            ("TURNSTILE_SECRET_KEY", "0x4AAAAAAA-secret-key"),
-        ],
-        "",
-    );
-    application
-        .scope(async || {
-            let error = testing::fake()
-                .await
-                .expect_err("refused in production")
-                .to_string();
-            assert!(error.contains("cannot be installed in production"), "{error}");
-            // Nothing was installed: the client still goes to the network.
-            let client = (*laravel::resolve::<TurnstileClient>().await.unwrap()).clone();
-            let _http = laravel::http::client::fake().with(
-                "challenges.cloudflare.com/*",
-                json!({ "success": false, "error-codes": ["invalid-input-response"] }),
-            );
-            assert_eq!(
-                client.siteverify("tok").await.error_codes(),
-                [ErrorCode::InvalidInputResponse]
-            );
-            // Removing a fake is always allowed.
-            testing::restore().await.expect("restore is never refused");
-        })
-        .await;
+    // must not be one forgotten call away from an open form, so only the testing environment
+    // takes it. A name that is merely not `production`, such as a misspelt one, does not.
+    for environment in ["production", "prod", "staging", "local"] {
+        let server = Server::start(vec![fail("invalid-input-response")]);
+        let application = support::app_at(
+            &server,
+            &[
+                ("APP_ENV", environment),
+                ("TURNSTILE_SITE_KEY", "0x4AAAAAAA-site-key"),
+                ("TURNSTILE_SECRET_KEY", "0x4AAAAAAA-secret-key"),
+            ],
+            "",
+        );
+        application
+            .scope(async || {
+                let error = testing::fake()
+                    .await
+                    .expect_err("refused outside the testing environment")
+                    .to_string();
+                assert!(error.contains("APP_ENV=testing"), "{environment}: {error}");
+                // Nothing was installed: the client still goes to the network.
+                let client = (*laravel::resolve::<TurnstileClient>().await.unwrap()).clone();
+                assert_eq!(
+                    client.siteverify("tok").await.error_codes(),
+                    [ErrorCode::InvalidInputResponse]
+                );
+                // Removing a fake is always allowed.
+                testing::restore().await.expect("restore is never refused");
+            })
+            .await;
+        server.assert_sent_count(1);
+    }
 }
 
 #[tokio::test]
@@ -262,13 +265,13 @@ async fn an_action_keeps_the_configured_hostnames() {
         ("login", "example.com", false, "the action is wrong"),
     ];
     for (action, hostname, passes, note) in cases {
-        let application = support::app(&vars, "");
+        let server = Server::start(vec![Step::json(
+            200,
+            json!({ "success": true, "action": action, "hostname": hostname }),
+        )]);
+        let application = support::app_at(&server, &vars, "");
         application
             .scope(async || {
-                let _http = laravel::http::client::fake().with(
-                    "challenges.cloudflare.com/*",
-                    json!({ "success": true, "action": action, "hostname": hostname }),
-                );
                 let client = (*laravel::resolve::<TurnstileClient>().await.unwrap()).clone();
                 let request = laravel_rust_turnstile::SiteverifyRequest::new("tok").unwrap();
                 let expect = laravel_rust_turnstile::Expectations::new().action("contact");
@@ -281,13 +284,13 @@ async fn an_action_keeps_the_configured_hostnames() {
             .await;
     }
     // A rule that names a hostname of its own replaces the configured ones.
-    let application = support::app(&vars, "");
+    let server = Server::start(vec![Step::json(
+        200,
+        json!({ "success": true, "action": "contact", "hostname": "other.example" }),
+    )]);
+    let application = support::app_at(&server, &vars, "");
     application
         .scope(async || {
-            let _http = laravel::http::client::fake().with(
-                "challenges.cloudflare.com/*",
-                json!({ "success": true, "action": "contact", "hostname": "other.example" }),
-            );
             let client = (*laravel::resolve::<TurnstileClient>().await.unwrap()).clone();
             let request = laravel_rust_turnstile::SiteverifyRequest::new("tok").unwrap();
             let expect = laravel_rust_turnstile::Expectations::new()
@@ -569,15 +572,15 @@ async fn the_locale_selects_the_messages_and_they_can_be_replaced() {
 #[tokio::test]
 async fn without_a_secret_every_token_fails_without_a_request() {
     // config.secret, facade_dummy_without_secret: PHP throws a TypeError. The port fails closed.
-    let application = support::app(&[], "");
+    let server = Server::start(vec![]);
+    let application = support::app_at(&server, &[], "");
     application
         .scope(async || {
-            let http = laravel::http::client::fake().prevent_stray_requests();
             let response = client().await.siteverify("tok").await;
             assert_eq!(codes(&response), [ErrorCode::MissingInputSecret]);
-            http.assert_nothing_sent();
         })
         .await;
+    server.assert_nothing_sent();
 }
 
 #[tokio::test]
@@ -600,44 +603,44 @@ async fn the_site_key_is_read_from_the_environment() {
 async fn the_request_is_the_form_php_sends() {
     // siteverify_constructor_secret_bug, siteverify_success_minimal,
     // siteverify_success_full_metadata, facade_siteverify_success
-    let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+    let server = Server::start(vec![Step::json(
+        200,
+        json!({
+            "success": true,
+            "challenge_ts": "2026-12-04T12:00:00.000Z",
+            "hostname": "example.com",
+            "error-codes": [],
+            "action": "login",
+            "cdata": "session-123",
+            "metadata": { "ephemeral_id": "x:9f78e0ed210960d7693b167e" }
+        }),
+    )]);
+    let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
     application
         .scope(async || {
-            let http = laravel::http::client::fake().with(
-                "challenges.cloudflare.com/*",
-                json!({
-                    "success": true,
-                    "challenge_ts": "2026-12-04T12:00:00.000Z",
-                    "hostname": "example.com",
-                    "error-codes": [],
-                    "action": "login",
-                    "cdata": "session-123",
-                    "metadata": { "ephemeral_id": "x:9f78e0ed210960d7693b167e" }
-                }),
-            );
             let response = client().await.siteverify("tok").await;
             assert!(response.is_success());
             assert_eq!(response.hostname(), Some("example.com"));
             assert_eq!(response.action(), Some("login"));
             assert_eq!(response.cdata(), Some("session-123"));
-            let sent = &http.sent()[0];
-            assert_eq!(sent.method(), "POST");
-            assert_eq!(
-                sent.url(),
-                "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-            );
-            // PHP posts `application/x-www-form-urlencoded` with `Accept: application/json`.
-            assert_eq!(
-                sent.header("content-type"),
-                Some("application/x-www-form-urlencoded")
-            );
-            assert_eq!(sent.header("accept"), Some("application/json"));
-            // PHP ignores its constructor argument and sends the configured secret. The port has
-            // no constructor argument: it sends the configured secret.
-            assert_eq!(sent.data()["secret"], TEST_SECRET);
-            assert_eq!(sent.data()["response"], "tok");
         })
         .await;
+    server.assert_sent_count(1);
+    let sent = &server.sent()[0];
+    assert_eq!(sent.method, "POST");
+    // The path of https://challenges.cloudflare.com/turnstile/v0/siteverify, on the server
+    // that stands in for it.
+    assert_eq!(sent.target, "/siteverify");
+    // PHP posts `application/x-www-form-urlencoded` with `Accept: application/json`.
+    assert_eq!(
+        sent.header("content-type"),
+        Some("application/x-www-form-urlencoded")
+    );
+    assert_eq!(sent.header("accept"), Some("application/json"));
+    // PHP ignores its constructor argument and sends the configured secret. The port has no
+    // constructor argument: it sends the configured secret.
+    assert_eq!(sent.data()["secret"], TEST_SECRET);
+    assert_eq!(sent.data()["response"], "tok");
 }
 
 #[tokio::test]
@@ -658,15 +661,15 @@ async fn a_failing_verdict_keeps_its_codes_and_is_not_retried() {
             vec![ErrorCode::InternalError],
         ),
     ] {
-        let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+        let server = Server::start(vec![Step::json(200, reply.clone())]);
+        let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
         application
             .scope(async || {
-                let http = laravel::http::client::fake().with("challenges.cloudflare.com/*", reply.clone());
                 let response = client().await.siteverify("tok").await;
                 assert_eq!(codes(&response), expected, "{reply}");
-                http.assert_sent_count(1);
             })
             .await;
+        server.assert_sent_count(1);
     }
 }
 
@@ -702,15 +705,15 @@ async fn a_reply_that_is_not_read_fails_closed_after_one_request() {
         ("metadata_types", json!({ "success": true, "hostname": 123 })),
     ];
     for (name, reply) in replies {
-        let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+        let server = Server::start(vec![Step::json(200, reply.clone())]);
+        let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
         application
             .scope(async || {
-                let http = laravel::http::client::fake().with("challenges.cloudflare.com/*", reply.clone());
                 let response = client().await.siteverify("tok").await;
                 assert_eq!(codes(&response), [ErrorCode::InternalError], "{name}");
-                http.assert_sent_count(1);
             })
             .await;
+        server.assert_sent_count(1);
     }
 }
 
@@ -734,38 +737,30 @@ async fn raw_bodies_are_read_strictly() {
         ),
     ];
     for (name, body) in bodies {
-        let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+        let server = Server::start(vec![Step::body(200, body.clone())]);
+        let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
         application
             .scope(async || {
-                let http = laravel::http::client::fake().with(
-                    "challenges.cloudflare.com/*",
-                    laravel::http::client::response().status(200).body(body.clone()),
-                );
                 let response = client().await.siteverify("tok").await;
                 assert_eq!(codes(&response), [ErrorCode::InternalError], "{name}");
-                http.assert_sent_count(1);
             })
             .await;
+        server.assert_sent_count(1);
     }
 }
 
 #[tokio::test]
 async fn a_non_200_reply_is_not_a_verdict() {
     // siteverify_http_201: PHP requires exactly 200, and so does the port.
-    let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+    let server = Server::start(vec![Step::json(201, json!({ "success": true }))]);
+    let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
     application
         .scope(async || {
-            let http = laravel::http::client::fake().with(
-                "challenges.cloudflare.com/*",
-                laravel::http::client::response()
-                    .status(201)
-                    .json(json!({ "success": true })),
-            );
             let response = client().await.siteverify("tok").await;
             assert_eq!(codes(&response), [ErrorCode::InternalError]);
-            http.assert_sent_count(1);
         })
         .await;
+    server.assert_sent_count(1);
 }
 
 #[tokio::test]
@@ -774,69 +769,63 @@ async fn only_transient_failures_are_retried_with_one_idempotency_key() {
     // siteverify_connection_error: retried. siteverify_http_400: PHP makes three attempts; the
     // port stops after one.
     for (name, first) in [("408", 408u16), ("429", 429), ("500", 500)] {
-        let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+        let server = Server::start(vec![Step::body(first, ""), pass()]);
+        let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
         application
             .scope(async || {
-                let http = laravel::http::client::fake().with(
-                    "challenges.cloudflare.com/*",
-                    laravel::http::client::sequence()
-                        .push(first)
-                        .push(json!({ "success": true, "error-codes": [] })),
-                );
                 assert!(
                     client().await.siteverify("tok").await.is_success(),
                     "{name} then 200"
                 );
-                http.assert_sent_count(2);
-                // Every attempt sends the same key, so the retry is not a reused token.
-                let keys: Vec<String> = http
-                    .sent()
-                    .iter()
-                    .map(|request| request.data()["idempotency_key"].as_str().unwrap().to_owned())
-                    .collect();
-                assert_eq!(keys.len(), 2);
-                assert_eq!(keys[0], keys[1], "{name}");
             })
             .await;
+        server.assert_sent_count(2);
+        // Every attempt sends the same key, so the retry is not a reused token. It is the UUID
+        // Cloudflare asks for.
+        let keys: Vec<Option<String>> = server
+            .sent()
+            .iter()
+            .map(|request| request.field("idempotency_key"))
+            .collect();
+        assert_eq!(keys.len(), 2);
+        assert_eq!(keys[0], keys[1], "{name}");
+        assert!(
+            keys[0].as_deref().is_some_and(|key| key.len() == 36),
+            "{name}: {:?}",
+            keys[0]
+        );
     }
 
-    let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+    let server = Server::start(vec![Step::body(400, ""), pass()]);
+    let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
     application
         .scope(async || {
-            let http = laravel::http::client::fake().with(
-                "challenges.cloudflare.com/*",
-                laravel::http::client::sequence()
-                    .push(400)
-                    .when_empty(json!({ "success": true })),
-            );
             let response = client().await.siteverify("tok").await;
             assert_eq!(codes(&response), [ErrorCode::InternalError]);
-            // A permanent status is not retried.
-            http.assert_sent_count(1);
         })
         .await;
+    // A permanent status is not retried: the pass a second attempt would read is never asked for.
+    server.assert_sent_count(1);
 }
 
 #[tokio::test]
 async fn exhausted_attempts_fail_closed() {
     // siteverify_http_500_exhausted, siteverify_connection_error
-    let application = support::app(&[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
+    let server = Server::start(vec![
+        Step::body(500, ""),
+        Step::body(500, ""),
+        Step::body(500, ""),
+        pass(),
+    ]);
+    let application = support::app_at(&server, &[("TURNSTILE_SECRET_KEY", TEST_SECRET)], "");
     application
         .scope(async || {
-            let http = laravel::http::client::fake().with(
-                "challenges.cloudflare.com/*",
-                laravel::http::client::sequence()
-                    .push(500)
-                    .push(500)
-                    .push(500)
-                    .when_empty(500),
-            );
             let response = client().await.siteverify("tok").await;
             assert_eq!(codes(&response), [ErrorCode::InternalError]);
-            // Three attempts in total, as PHP.
-            http.assert_sent_count(3);
         })
         .await;
+    // Three attempts in total, as PHP. A fourth would have read the pass.
+    server.assert_sent_count(3);
 }
 
 #[tokio::test]
@@ -897,16 +886,31 @@ async fn the_script_tag_matches_php() {
 }
 
 #[tokio::test]
-async fn a_load_callback_reaches_the_script_tag_when_its_name_is_plain() {
-    // Not a fixture case. PHP prints an `onload` attribute as it is given. The port takes one whose
-    // value is a plain function name, and refuses any other.
+async fn a_load_callback_goes_into_the_script_s_address() {
+    // Not a fixture case. PHP prints an `onload` attribute as it is given, which a Content
+    // Security Policy that forbids inline handlers blocks. The port uses Cloudflare's own
+    // load-callback parameter, and takes only a plain function name.
     let html = render(&[], r#"{{ turnstile_scripts(onload="initWidget") }}"#)
         .await
         .expect("a plain function name");
-    assert!(html.ends_with(r#" onload="initWidget"></script>"#), "{html}");
-    for bad in ["alert(1)", "a b", ""] {
+    assert_eq!(
+        html,
+        "<script src=\"https://challenges.cloudflare.com/turnstile/v0/api.js?onload=initWidget\" async defer></script>"
+    );
+    for bad in ["alert(1)", "a b", "", "a.b", "a();x"] {
         let outcome = render(&[], &format!(r#"{{{{ turnstile_scripts(onload='{bad}') }}}}"#)).await;
         assert!(outcome.is_err(), "onload {bad:?} must be refused");
+    }
+    // Left out, like any attribute that is `false` or `none`.
+    for left_out in ["false", "none"] {
+        let html = render(&[], &format!("{{{{ turnstile_scripts(onload={left_out}) }}}}"))
+            .await
+            .expect("no callback");
+        assert_eq!(
+            html,
+            "<script src=\"https://challenges.cloudflare.com/turnstile/v0/api.js\" async defer></script>",
+            "{left_out}"
+        );
     }
 }
 
@@ -917,6 +921,128 @@ async fn a_nonce_reaches_the_script_tag() {
         .await
         .expect("script tag");
     assert!(html.contains(" nonce=\"abc123\""), "{html}");
+}
+
+#[tokio::test]
+async fn a_mapping_of_attributes_takes_its_names_as_written() {
+    // Not a fixture case. A keyword argument cannot contain `-`, so `attrs={..}` is how a
+    // template names an attribute exactly as written, next to the `_` form of the others.
+    let html = render(
+        &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)],
+        r#"{{ turnstile_widget(attrs={"data-theme": "dark", "aria-label": "Human check"}, data_size="compact") }}"#,
+    )
+    .await
+    .expect("attributes");
+    assert_eq!(
+        html,
+        format!(
+            "<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\" data-theme=\"dark\" aria-label=\"Human check\" data-size=\"compact\"></div>"
+        )
+    );
+    // The mapping alone, and as the positional argument.
+    for template in [
+        r#"{{ turnstile_widget(attrs={"data-theme": "dark"}) }}"#,
+        r#"{{ turnstile_widget({"data-theme": "dark"}) }}"#,
+    ] {
+        let html = render(&[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)], template)
+            .await
+            .expect("a mapping");
+        assert!(
+            html.ends_with(r#" data-theme="dark"></div>"#),
+            "{template}: {html}"
+        );
+    }
+    // Not a mapping is a template error, where an attribute named `attrs` would be printed.
+    assert!(
+        render(
+            &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)],
+            r#"{{ turnstile_widget(attrs="dark") }}"#
+        )
+        .await
+        .is_err()
+    );
+    // Both forms at once is an error too, rather than one quietly winning.
+    assert!(
+        render(
+            &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)],
+            r#"{{ turnstile_widget({"data-theme": "dark"}, attrs={"data-theme": "light"}) }}"#
+        )
+        .await
+        .is_err()
+    );
+}
+
+#[tokio::test]
+async fn an_attribute_given_twice_is_an_error() {
+    // Not a fixture case. The two spellings of one name are one attribute. A keyword repeated
+    // in one call is not among them: the template engine keeps the last value before the
+    // function is called.
+    for template in [
+        r#"{{ turnstile_widget(attrs={"data-theme": "a"}, data_theme="b") }}"#,
+        r#"{{ turnstile_scripts(attrs={"data-x": "a"}, data_x="b") }}"#,
+        r#"{{ turnstile_widget(attrs={"class": "a"}, class="b") }}"#,
+        r#"{{ turnstile_scripts(attrs={"nonce": "a"}, nonce="b") }}"#,
+        r#"{{ turnstile_scripts(attrs={"onload": "a"}, onload="b") }}"#,
+    ] {
+        let error = render(&[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)], template)
+            .await
+            .expect_err("given twice");
+        assert!(error.contains("twice"), "{template}: {error}");
+    }
+}
+
+#[tokio::test]
+async fn true_gives_an_attribute_with_no_value_and_false_leaves_it_out() {
+    // Not a fixture case. One rule for both tags, as Laravel's own attribute bag has it.
+    let script =
+        "<script src=\"https://challenges.cloudflare.com/turnstile/v0/api.js\" async defer></script>";
+    for left_out in ["false", "none"] {
+        let html = render(
+            &[],
+            &format!("{{{{ turnstile_scripts(data_x={left_out}, nonce={left_out}, onload={left_out}) }}}}"),
+        )
+        .await
+        .expect("left out");
+        assert_eq!(html, script, "{left_out}");
+    }
+    let html = render(&[], r#"{{ turnstile_scripts(crossorigin=true) }}"#)
+        .await
+        .expect("no value");
+    assert!(html.ends_with(r#" crossorigin></script>"#), "{html}");
+
+    let widget = format!("<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\"></div>");
+    for left_out in ["false", "none"] {
+        let html = render(
+            &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)],
+            &format!("{{{{ turnstile_widget(data_x={left_out}, class={left_out}) }}}}"),
+        )
+        .await
+        .expect("left out");
+        assert_eq!(html, widget, "{left_out}");
+    }
+    let html = render(
+        &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)],
+        r#"{{ turnstile_widget(data_x=true) }}"#,
+    )
+    .await
+    .expect("no value");
+    assert_eq!(
+        html,
+        format!("<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\" data-x></div>")
+    );
+
+    // What takes a value or a name takes no `true`.
+    for template in [
+        r#"{{ turnstile_scripts(nonce=true) }}"#,
+        r#"{{ turnstile_scripts(onload=true) }}"#,
+        r#"{{ turnstile_widget(class=true) }}"#,
+        r#"{{ turnstile_widget(data_callback=true) }}"#,
+    ] {
+        let error = render(&[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)], template)
+            .await
+            .expect_err("`true` where a value or a name is needed");
+        assert!(!error.is_empty(), "{template}");
+    }
 }
 
 #[tokio::test]
