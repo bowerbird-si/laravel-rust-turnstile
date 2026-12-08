@@ -158,8 +158,8 @@ impl TurnstileConfig {
     ///
     /// Always: the endpoint is `https` or `http` on a loopback address; the timeouts are above
     /// zero, ordered `connect_timeout <= timeout <= total_timeout`, and not longer than a clock can
-    /// count to; `attempts` is 1 to 5; the secret key, when set, is usable; a hostname setting
-    /// made of commas and spaces alone is refused.
+    /// count to; `attempts` is 1 to 5; the secret key, when set, is usable; the site key and the
+    /// secret key are not the same key; a hostname setting that gives no hostname is refused.
     ///
     /// In production (`APP_ENV=production`) both keys have to be set, and neither may be one of
     /// Cloudflare's published test keys: a test key passes every token, so it would protect nothing.
@@ -212,16 +212,27 @@ impl TurnstileConfig {
                 ));
             }
         }
+        // An empty list accepts every hostname. It may come from an unset variable, not from a
+        // setting someone meant to restrict. The list reader trims each item and drops the empty
+        // ones, so a setting of separators and whitespace alone, or a blank one, gives no
+        // hostname. The whitespace that counts here is the whitespace the reader trims.
         if self.hostnames.is_empty()
-            && self.hostnames_setting.as_deref().is_some_and(|setting| {
-                // The list reader trims each item and drops the empty ones, so a setting of
-                // separators and whitespace alone gives no hostname. The whitespace that
-                // counts here is the whitespace the reader trims.
-                setting.contains(',') && !setting.chars().any(|c| c != ',' && !c.is_whitespace())
-            })
+            && self
+                .hostnames_setting
+                .as_deref()
+                .is_some_and(|setting| setting.chars().all(|c| c == ',' || c.is_whitespace()))
         {
             return Err(ConfigError::new(format!(
                 "`{HOSTNAMES_VARIABLE}` gives no hostname. Separate hostnames with commas, or unset it to accept any hostname."
+            )));
+        }
+        // A secret pasted into the site key's variable would be printed by every widget. Either
+        // way round, the two are compared without either being shown.
+        if let (Some(site_key), SecretKeySetting::Set(secret)) = (&self.site_key, &self.secret_key)
+            && site_key.as_str() == secret.expose_secret()
+        {
+            return Err(ConfigError::new(format!(
+                "`TURNSTILE_SITE_KEY` and `{SECRET_VARIABLE}` hold the same key. The site key is public: check which is which."
             )));
         }
         if !production {
@@ -491,14 +502,46 @@ mod tests {
             let error = error(&config, false);
             assert!(error.contains(HOSTNAMES_VARIABLE), "{setting:?}: {error}");
         }
-        // Unset, or blank: fine.
-        for setting in [None, Some("".to_owned()), Some("  ".to_owned())] {
+        // A set value that is blank gives no hostname either, so it is refused the same way.
+        for setting in ["", "  ", "\t\n", " , "] {
             let config = TurnstileConfig {
-                hostnames_setting: setting,
+                hostnames_setting: Some(setting.to_owned()),
                 ..config()
             };
-            assert!(config.validate(false).is_ok());
+            assert!(config.hostnames.is_empty(), "{setting:?}");
+            let error = error(&config, false);
+            assert!(error.contains(HOSTNAMES_VARIABLE), "{setting:?}: {error}");
         }
+        // Unset: fine.
+        let config = TurnstileConfig {
+            hostnames_setting: None,
+            ..config()
+        };
+        assert!(config.validate(false).is_ok());
+    }
+
+    #[test]
+    fn the_secret_given_as_the_site_key_is_refused() {
+        // A key pasted into both variables would be printed by every widget, and by `Debug`.
+        let key = "0x4AAAAAAAexample-key";
+        let same = TurnstileConfig {
+            site_key: Some(SiteKey::new(key).unwrap()),
+            secret_key: SecretKeySetting::Set(SecretKey::new(key).unwrap()),
+            ..config()
+        };
+        for production in [false, true] {
+            let error = error(&same, production);
+            assert!(error.contains("TURNSTILE_SITE_KEY") && error.contains(SECRET_VARIABLE));
+            assert!(!error.contains(key), "the message shows the key");
+        }
+        // Two different keys are fine.
+        let apart = TurnstileConfig {
+            site_key: Some(SiteKey::new("0x4AAAAAAAexample-key").unwrap()),
+            secret_key: SecretKeySetting::Set(SecretKey::new("0x4AAAAAAAexample-secret").unwrap()),
+            ..config()
+        };
+        assert!(apart.validate(false).is_ok());
+        assert!(apart.validate(true).is_ok());
     }
 
     #[test]

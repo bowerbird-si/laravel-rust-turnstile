@@ -99,12 +99,47 @@ fn deadline(start: Instant, span: Duration) -> Instant {
     start.checked_add(span).unwrap_or(start)
 }
 
-/// A verdict counts only when it was read before the deadline. One that is back after it fails
-/// closed, so a verification ends within the total time at the verdict too, and not only at the
-/// last byte of the reply.
-fn verdict(response: SiteverifyResponse, deadline: Instant, now: Instant) -> SiteverifyResponse {
-    if now > deadline {
-        tracing::warn!("turnstile: a verdict was read after the total time; failing closed");
+/// A version 4 UUID as text, for the idempotency key of a retried request.
+///
+/// # Errors
+///
+/// When the operating system cannot provide random bytes.
+fn random_uuid() -> Result<String, getrandom::Error> {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes)?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let mut text = [0u8; 36];
+    let mut at = 0;
+    for (index, byte) in bytes.iter().enumerate() {
+        if matches!(index, 4 | 6 | 8 | 10) {
+            text[at] = b'-';
+            at += 1;
+        }
+        text[at] = HEX[usize::from(byte >> 4)];
+        text[at + 1] = HEX[usize::from(byte & 0x0f)];
+        at += 2;
+    }
+    // Only hex digits and hyphens were written. Should it not be text after all, the empty key
+    // is refused below as one the request cannot take.
+    Ok(std::str::from_utf8(&text).map(str::to_owned).unwrap_or_default())
+}
+
+/// A pass counts only when the clock, read after its reply was read and parsed, is not later than
+/// the end of its attempt or the total deadline, whichever comes first. A pass read after either
+/// fails closed, so no verification ends with a pass read out of time. A refusal stays the one the
+/// server gave, with its codes: it refuses either way.
+fn verdict(
+    response: SiteverifyResponse,
+    attempt_end: Instant,
+    total: Instant,
+    now: Instant,
+) -> SiteverifyResponse {
+    if now > attempt_end.min(total) && response.is_success() {
+        tracing::warn!(
+            "turnstile: a pass was read after its attempt's time or the total time; failing closed"
+        );
         SiteverifyResponse::internal_error()
     } else {
         response
@@ -160,8 +195,8 @@ async fn attempt(
 
 /// Sends the request until a verdict is read, the attempts run out, or the total time is up.
 ///
-/// The whole call ends within `total_timeout`: an attempt that starts near the end gets only the
-/// time left.
+/// No attempt waits past `total_timeout`, and a pass counts only when it was read by the end of
+/// its attempt or by `total_timeout`, whichever came first.
 ///
 /// A retry sends the same `idempotency_key`, so Cloudflare can tell a repeated request from a reused
 /// token. The key is made here when the caller gave none and there is more than one attempt.
@@ -172,13 +207,13 @@ pub(crate) async fn siteverify(
     config: &TurnstileConfig,
 ) -> SiteverifyResponse {
     let request = if config.attempts > 1 && request.idempotency_key().is_none() {
-        // One key for every attempt of this verification.
-        match request.with_idempotency_key(laravel::str::uuid().to_string()) {
-            Ok(request) => request,
-            // Not reached: a UUID is one of the shapes the key takes. Without its key a retried
-            // request would read as a reused token, so the token fails here instead.
-            Err(_) => {
-                tracing::error!("turnstile: a made idempotency key was refused; failing closed");
+        // One key for every attempt of this verification, from the fallible call for randomness:
+        // a panic here would take the request down with it. Without its key a retried request
+        // would read as a reused token, so the token fails instead.
+        match random_uuid().map(|key| request.with_idempotency_key(key)) {
+            Ok(Ok(request)) => request,
+            Ok(Err(_)) | Err(_) => {
+                tracing::error!("turnstile: no idempotency key could be made; failing closed");
                 return SiteverifyResponse::internal_error();
             }
         }
@@ -187,24 +222,21 @@ pub(crate) async fn siteverify(
     };
 
     // One deadline for the whole verification. Every attempt is cut short by it.
-    let deadline = deadline(Instant::now(), *config.total_timeout);
+    let total = deadline(Instant::now(), *config.total_timeout);
     let mut last = AttemptError::Connection;
     for number in 1..=config.attempts {
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = total.saturating_duration_since(Instant::now());
+        let budget = (*config.timeout).min(left);
+        // The attempt's own end. The network timeout ends the waiting; the clock is read once
+        // more after the reply is parsed, against this and against the total deadline.
+        let attempt_end = deadline(Instant::now(), budget);
         let result = if left.is_zero() {
             Err(AttemptError::Connection)
         } else {
-            attempt(
-                transport,
-                &config.endpoint,
-                &request,
-                secret,
-                (*config.timeout).min(left),
-            )
-            .await
+            attempt(transport, &config.endpoint, &request, secret, budget).await
         };
         match result {
-            Ok(response) => return verdict(response, deadline, Instant::now()),
+            Ok(response) => return verdict(response, attempt_end, total, Instant::now()),
             Err(error) => {
                 // The reason is a fixed word or number, and never a byte of the reply.
                 let reason = match &error {
@@ -215,7 +247,7 @@ pub(crate) async fn siteverify(
                 tracing::debug!(attempt = number, reason, "turnstile: attempt failed");
                 // The wait, and with it the next attempt, has to fit in the remaining time.
                 let wait = error.delay(*config.retry_delay);
-                let fits = deadline.saturating_duration_since(Instant::now()) > wait;
+                let fits = total.saturating_duration_since(Instant::now()) > wait;
                 let again = error.is_retryable() && number < config.attempts && fits;
                 last = error;
                 if !again {
@@ -304,19 +336,61 @@ mod tests {
     }
 
     #[test]
-    fn a_verdict_read_after_the_total_time_is_not_a_pass() {
+    fn a_pass_read_out_of_time_is_not_a_pass() {
+        // Two deadlines, far apart, so each is tried on its own.
         let start = Instant::now();
-        let deadline = start + Duration::from_secs(30);
+        let attempt_end = start + Duration::from_secs(5);
+        let total = start + Duration::from_secs(30);
         let passed = SiteverifyResponse::success();
+        let refused = SiteverifyResponse::failure(["invalid-input-response", "bad-request"]);
+        let past_attempt = attempt_end + Duration::from_millis(1);
+        let past_total = total + Duration::from_millis(1);
 
-        // Read in time, and on the deadline itself: the verdict counts.
-        assert_eq!(verdict(passed.clone(), deadline, start), passed);
-        assert_eq!(verdict(passed.clone(), deadline, deadline), passed);
-        // Read after it: the token fails, whatever the reply said.
-        let late = deadline + Duration::from_millis(1);
+        // Read within the attempt: the verdict counts, on the attempt's last moment too.
+        assert_eq!(verdict(passed.clone(), attempt_end, total, start), passed);
+        assert_eq!(verdict(passed.clone(), attempt_end, total, attempt_end), passed);
+        // Read past the attempt's end, with most of the total time left: a pass fails.
         assert_eq!(
-            verdict(passed.clone(), deadline, late),
+            verdict(passed.clone(), attempt_end, total, past_attempt),
             SiteverifyResponse::internal_error()
+        );
+        // An attempt that would end after the total deadline is cut short by it.
+        let long_attempt = total + Duration::from_secs(20);
+        assert_eq!(verdict(passed.clone(), long_attempt, total, past_attempt), passed);
+        assert_eq!(
+            verdict(passed.clone(), long_attempt, total, past_total),
+            SiteverifyResponse::internal_error()
+        );
+        // A refusal read out of time stays the one the server gave, with its codes.
+        assert_eq!(
+            verdict(refused.clone(), attempt_end, total, past_attempt),
+            refused
+        );
+        assert_eq!(verdict(refused.clone(), long_attempt, total, past_total), refused);
+    }
+
+    #[test]
+    fn a_made_idempotency_key_is_a_version_4_uuid_the_request_takes() {
+        let key = random_uuid().unwrap();
+        assert_eq!(key.len(), 36);
+        let parts: Vec<&str> = key.split('-').collect();
+        assert_eq!(
+            parts.iter().map(|part| part.len()).collect::<Vec<_>>(),
+            [8, 4, 4, 4, 12]
+        );
+        assert!(key.is_ascii());
+        assert!(
+            parts
+                .iter()
+                .all(|part| part.chars().all(|c| c.is_ascii_hexdigit()))
+        );
+        assert_eq!(parts[2].chars().next(), Some('4'));
+        assert!(matches!(parts[3].chars().next(), Some('8' | '9' | 'a' | 'b')));
+        assert!(
+            SiteverifyRequest::new("tok")
+                .unwrap()
+                .with_idempotency_key(key)
+                .is_ok()
         );
     }
 

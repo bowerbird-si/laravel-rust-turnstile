@@ -98,11 +98,11 @@ async fn the_widget_can_write_its_token_into_a_field_of_the_application_s_own() 
 
 #[tokio::test]
 async fn a_token_can_be_checked_where_no_form_rule_runs() {
-    // One reply for the action `payment`, one for another action, then nothing.
+    // One reply for the action `subscribe`, one for another action, then nothing.
     let server = Server::start(vec![
         Step::json(
             200,
-            json!({ "success": true, "action": "payment", "hostname": "example.com" }),
+            json!({ "success": true, "action": "subscribe", "hostname": "example.com" }),
         ),
         Step::json(
             200,
@@ -119,13 +119,21 @@ async fn a_token_can_be_checked_where_no_form_rule_runs() {
     );
     application
         .scope(async || {
-            assert!(verify_outside_a_form::verify("a-token", "payment").await.is_ok());
+            assert!(
+                verify_outside_a_form::verify("a-token", "subscribe")
+                    .await
+                    .is_ok()
+            );
             // A pass made for another action does not satisfy the check.
-            assert!(verify_outside_a_form::verify("a-token", "payment").await.is_err());
-            // The webhook, with its token in a header. The server has no reply left, so the check
+            assert!(
+                verify_outside_a_form::verify("a-token", "subscribe")
+                    .await
+                    .is_err()
+            );
+            // The request, with its token in a header. The server has no reply left, so the check
             // fails, and the handler's error is the response.
             application
-                .post("/api/webhooks/payments")
+                .post("/api/subscribe")
                 .header("x-turnstile-token", "a-token")
                 .await
                 .assert_status(500);

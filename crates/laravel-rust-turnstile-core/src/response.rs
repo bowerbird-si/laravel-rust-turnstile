@@ -288,9 +288,23 @@ impl<'de> serde::Deserialize<'de> for Strict {
             where
                 A: serde::de::MapAccess<'de>,
             {
+                /// The key `serde_json` gives a number it delivers as a map.
+                const NUMBER_TOKEN: &str = "$serde_json::private::Number";
+
                 let mut seen = BTreeSet::new();
                 let mut object = serde_json::Map::new();
                 while let Some(key) = map.next_key::<String>()? {
+                    if seen.is_empty() && key == NUMBER_TOKEN {
+                        // With `serde_json`'s `arbitrary_precision` feature on, which any crate in
+                        // a build can turn on, a number arrives here as a map with this one key
+                        // and the number's text as its value. It is read back as the number it
+                        // stands for, so a reply reads the same in every build. Read as an
+                        // object, a number passed for a well-typed `metadata`.
+                        let digits: String = map.next_value()?;
+                        let number = serde_json::from_str::<Number>(&digits)
+                            .map_err(|_| serde::de::Error::custom("a number could not be read"))?;
+                        return Ok(Strict(Value::Number(number)));
+                    }
                     if !seen.insert(key.clone()) {
                         return Err(serde::de::Error::custom(format_args!(
                             "the key `{key}` appears twice"
@@ -647,6 +661,31 @@ mod tests {
             assert!(!response.is_success());
             assert!(response.error_codes().is_empty());
         }
+    }
+
+    #[test]
+    fn a_number_that_arrives_as_a_map_stays_a_number() {
+        // Not a fixture case. With `serde_json`'s `arbitrary_precision` feature on, a number is
+        // delivered to a visitor as a map with one key, the number's text as its value.
+        let Strict(value) =
+            serde_json::from_str::<Strict>(r#"{"$serde_json::private::Number":"1.5"}"#).unwrap();
+        assert_eq!(value.as_f64(), Some(1.5));
+        // Only that one entry, and only a number's text.
+        assert!(serde_json::from_str::<Strict>(r#"{"$serde_json::private::Number":"x"}"#).is_err());
+        assert!(
+            serde_json::from_str::<Strict>(r#"{"$serde_json::private::Number":"1","success":true}"#).is_err()
+        );
+        // So a number is never taken for an object, whatever features the build has.
+        assert_eq!(
+            ok(r#"{"success":false,"metadata":1.5}"#),
+            Err(Error::MalformedResponse)
+        );
+        let response = ok(r#"{"success":false,"metadata":{"ratio":1.5}}"#).unwrap();
+        let ratio = response
+            .metadata()
+            .and_then(|m| m.get("ratio"))
+            .and_then(Value::as_f64);
+        assert_eq!(ratio, Some(1.5));
     }
 
     #[test]

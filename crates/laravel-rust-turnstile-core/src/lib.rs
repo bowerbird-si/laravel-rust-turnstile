@@ -113,8 +113,10 @@ pub fn is_retryable_status(status: u16) -> bool {
     status == 408 || status == 429 || (500..600).contains(&status)
 }
 
-/// Whether a `siteverify` endpoint is `http` on a loopback address: `127.0.0.1`, `::1` or
-/// `localhost`. Only a local server standing in for Cloudflare uses it.
+/// Whether a `siteverify` endpoint is `http` on a loopback address written as an address:
+/// `127.0.0.1` or `::1`. Only a local server standing in for Cloudflare uses it. A name is not
+/// enough: `localhost` is resolved by the system, and a wrong resolution would send the secret
+/// somewhere else.
 ///
 /// The address is read the way the HTTP client reads it, with the same URL parser, so a host
 /// written in an unusual form is judged by where it really points.
@@ -126,7 +128,7 @@ pub fn is_loopback_endpoint(endpoint: &str) -> bool {
     };
     url.scheme() == "http"
         && match url.host() {
-            Some(url::Host::Domain(host)) => host == "localhost",
+            Some(url::Host::Domain(_)) => false,
             Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
             Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
             None => false,
@@ -213,8 +215,6 @@ mod tests {
             // Any address of the loopback block.
             "http://127.0.0.2/x",
             "http://[::1]:8080/siteverify",
-            "http://localhost/siteverify",
-            "http://LOCALHOST/x",
             "http://user:pw@127.0.0.1:8080/x",
         ] {
             assert!(super::is_allowed_endpoint(good), "{good}");
@@ -231,6 +231,8 @@ mod tests {
             "http://127.0.0.1@evil.example/x",
             "http://localhost.evil.example/",
             "http://sub.localhost/",
+            "http://localhost/siteverify",
+            "http://LOCALHOST/x",
         ] {
             assert!(!super::is_allowed_endpoint(bad), "{bad}");
         }

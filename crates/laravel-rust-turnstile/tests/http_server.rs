@@ -245,7 +245,12 @@ async fn a_loopback_endpoint_ignores_a_proxy_the_environment_names() {
         // The control: a client with no exemption cannot reach the same server while the setting
         // is in effect. Without this, the part above would pass with no proxy to ignore.
         let plain = laravel::http::client::reqwest::Client::new();
-        let outcome = plain.post(server.endpoint()).body("").send().await;
+        let outcome = plain
+            .post(server.endpoint())
+            .body("")
+            .timeout(Duration::from_secs(2))
+            .send()
+            .await;
         assert!(
             outcome.is_err(),
             "the proxy setting was not in effect, so the check above proves nothing"
@@ -261,12 +266,16 @@ async fn a_loopback_endpoint_ignores_a_proxy_the_environment_names() {
         listener.local_addr().expect("an address").port()
     };
     let proxy = format!("http://127.0.0.1:{port}");
+    // The child clears both spellings of the list that exempts hosts from a proxy. A machine may
+    // exempt loopback that way, and then the control below would reach the server all the same.
     let output = child(
         NAME,
         &[
             (CHILD, "1"),
             ("http_proxy", proxy.as_str()),
             ("HTTP_PROXY", proxy.as_str()),
+            ("NO_PROXY", ""),
+            ("no_proxy", ""),
         ],
     );
     assert!(

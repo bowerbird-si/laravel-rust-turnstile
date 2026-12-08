@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-use laravel::view::minijinja::value::{Kwargs, Value};
+use laravel::view::minijinja::value::{Kwargs, Value, ValueKind};
 use laravel::view::minijinja::{Environment, Error, ErrorKind};
 
 use laravel_rust_turnstile_core::{Error as MarkupError, SiteKey, html};
@@ -104,14 +104,16 @@ pub fn register(env: &mut Environment<'static>, site_key: Option<&SiteKey>) {
 /// taken as they are written. Then come the other keyword arguments, where `_` stands for `-`.
 fn attributes(attrs: Option<Value>, kwargs: &Kwargs) -> Result<Vec<(String, Value)>, Error> {
     let mut out = Vec::new();
-    let positional = mapping(attrs)?;
-    let keyword = mapping(kwargs.get("attrs")?)?;
-    // Given in both ways is an error, whatever the positional mapping holds.
-    if positional.is_some() && keyword.is_some() {
+    let keyword: Option<Value> = kwargs.get("attrs")?;
+    // Given in both ways is an error, whatever the positional argument holds. A keyword set to
+    // `none` never arrives: the template engine drops it before the call.
+    if attrs.is_some() && keyword.is_some() {
         return Err(invalid(
             "`attrs` is given twice: as the argument and as `attrs={..}`",
         ));
     }
+    let positional = mapping(attrs)?;
+    let keyword = mapping(keyword)?;
     if let Some(pairs) = positional.or(keyword) {
         out.extend(pairs);
     }
@@ -172,16 +174,22 @@ impl<'de> serde::Deserialize<'de> for Pairs {
     }
 }
 
+/// Whether the value is the boolean `boolean`. It has to be the boolean itself: in a template a
+/// number compares equal to a boolean, and `0` and `1` are values.
+fn is_bool(value: &Value, boolean: bool) -> bool {
+    value.kind() == ValueKind::Bool && value.is_true() == boolean
+}
+
 /// Whether `false`, `none` or undefined: the values that leave an attribute out.
 fn left_out(value: &Value) -> bool {
-    *value == Value::from(false) || value.is_none() || value.is_undefined()
+    value.is_none() || value.is_undefined() || is_bool(value, false)
 }
 
 /// The value of an attribute that cannot go without one, such as `nonce`. `None` leaves it out.
 fn text(name: &str, value: Value) -> Result<Option<String>, Error> {
     if left_out(&value) {
         Ok(None)
-    } else if value == Value::from(true) {
+    } else if is_bool(&value, true) {
         Err(refused(name, "it takes a value or a name, not `true`"))
     } else {
         Ok(Some(value.to_string()))
@@ -189,12 +197,12 @@ fn text(name: &str, value: Value) -> Result<Option<String>, Error> {
 }
 
 /// Puts one attribute on a builder. `true` gives an attribute with no value; `false`, `none` and
-/// undefined leave it out.
+/// undefined leave it out. Any other value, a number included, is printed.
 fn add<B>(builder: B, name: String, value: Value) -> Result<B, Error>
 where
     B: Builder,
 {
-    if value == Value::from(true) {
+    if is_bool(&value, true) {
         builder.flag(name).map_err(message)
     } else if left_out(&value) {
         Ok(builder)

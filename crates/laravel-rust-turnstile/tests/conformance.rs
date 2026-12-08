@@ -979,6 +979,49 @@ async fn a_mapping_of_attributes_takes_its_names_as_written() {
         .await
         .is_err()
     );
+    // A keyword set to `none` never reaches the function: the template engine drops it before
+    // the call. So `attrs=none` beside the argument is the argument alone, and is no error.
+    let with_none = render(
+        &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)],
+        r#"{{ turnstile_widget({"data-theme": "dark"}, attrs=none) }}"#,
+    )
+    .await
+    .expect("the keyword `none` is dropped");
+    assert!(with_none.ends_with(r#" data-theme="dark"></div>"#), "{with_none}");
+    // `attrs=none` on its own is no attribute either.
+    let html = render(
+        &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)],
+        r#"{{ turnstile_widget(attrs=none) }}"#,
+    )
+    .await
+    .expect("no attributes");
+    assert!(html.ends_with(r#"class="cf-turnstile"></div>"#), "{html}");
+}
+
+#[tokio::test]
+async fn a_number_is_a_value_not_a_flag() {
+    // Not a fixture case. In a template `0` compares equal to `false` and `1` to `true`. A number
+    // is a value: it is printed, and never dropped as `false` or printed alone as `true`.
+    for template in [
+        r#"{{ turnstile_widget(tabindex=0, data_size=1) }}"#,
+        r#"{{ turnstile_widget(attrs={"tabindex": 0, "data-size": 1}) }}"#,
+    ] {
+        let html = render(&[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)], template)
+            .await
+            .expect("numbers");
+        assert!(
+            html.ends_with(r#" tabindex="0" data-size="1"></div>"#),
+            "{template}: {html}"
+        );
+    }
+    // The booleans are what they were.
+    let html = render(
+        &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)],
+        r#"{{ turnstile_widget(tabindex=true, data_size=false) }}"#,
+    )
+    .await
+    .expect("booleans");
+    assert!(html.ends_with(r#" tabindex></div>"#), "{html}");
 }
 
 #[tokio::test]

@@ -21,7 +21,7 @@ fuzz_target!(|input: &str| {
         "https" => assert!(url.host_str().is_some(), "https without a host: {input:?}"),
         "http" => {
             let loopback = match url.host() {
-                Some(url::Host::Domain(host)) => host == "localhost",
+                Some(url::Host::Domain(_)) => false,
                 Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
                 Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
                 None => false,

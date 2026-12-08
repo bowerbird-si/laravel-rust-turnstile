@@ -21,6 +21,9 @@ default = ["minijinja"]
 minijinja = ["laravel-rust/minijinja"]
 
 [dependencies]
+# For the idempotency key of a retried request, from the call that can fail: the framework's UUID
+# panics when the operating system cannot provide random bytes. Already in the dependency tree.
+getrandom = "0.3"
 laravel-rust = { version = "0.2", default-features = false }
 # The version is the workspace version: the two crates release together, and a published crate
 # needs a version requirement on its dependency.
