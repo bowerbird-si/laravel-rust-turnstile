@@ -6,7 +6,7 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-07
+## [0.1.0] - 2026-12-08
 
 ### Added
 
