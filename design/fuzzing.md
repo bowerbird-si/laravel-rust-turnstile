@@ -32,30 +32,32 @@ Linux x86_64, rustc 1.102.0-nightly (5f4effd57 2026-11-13), cargo-fuzz 0.13.2, A
 
 | Target | Date | Executions | Edges covered | Corpus inputs | Result |
 | --- | --- | ---: | ---: | ---: | --- |
-| `parse_reply` | 8 December 2026 | 16,841,635 | 1,222 | 1,613 | No crash |
-| `text_inputs` | 6 and 7 December 2026 | 15,448,775 | 157 | 50 | No crash |
-| `html` | 7 December 2026 | 2,087,876 | 1,083 | 1,645 | No crash |
-| `callback_name` | 6 and 7 December 2026 | 3,125,439 | 248 | 28 | No crash |
-| `endpoint` | 6 and 7 December 2026 | 1,066,003 | 3,099 | 2,529 | No crash |
+| `parse_reply` | 8 December 2026 | 19,116,151 | 1,309 | 1,718 | No crash |
+| `text_inputs` | 8 December 2026 | 26,720,483 | 157 | 47 | No crash |
+| `html` | 8 December 2026 | 2,244,324 | 1,082 | 1,687 | No crash |
+| `callback_name` | 8 December 2026 | 4,887,247 | 248 | 29 | No crash |
+| `endpoint` | 8 December 2026 | 1,728,791 | 3,349 | 3,234 | No crash |
 
-These runs follow the first review round, which changed the reply reader, the markup builders, the
-idempotency key and two oracles. They replace the runs of 5 and 6 December, which were made before it.
+All five ran on the tree of commit `784ec58`, the code v0.1.0 was released from: the commits after
+it change documents only. The lockfiles resolve `serde_json` 1.0.157 there, the first version
+without RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
 
-On 8 December the lockfiles moved from `serde_json` 1.0.154 to 1.0.157, which closes
-RUSTSEC-2026-0649 and RUSTSEC-2026-0650. `parse_reply` is the one target that calls that crate, and it
-was run again on the new version. The other four do not call it, and keep their runs of 6 and 7 December.
+These runs follow the release reviews, which changed the reply reader, so that a number is read as
+a number with `serde_json`'s `arbitrary_precision` feature on, and the endpoint rule, which no
+longer takes a name for `http`. They replace the runs of 6 and 7 December and the one `parse_reply`
+run of the morning of 8 December, all made before those changes.
 
 Things about these runs:
 
-- `text_inputs`, `callback_name` and `endpoint` ran on the night of 6 December and finished after
-  midnight, so they carry both dates. `html` ran on 7 December, after its oracle was corrected.
-- The host was carrying other builds on 6 December, with a load average above 100 for part of the
-  time. No target wrote a slow-unit artifact.
-- The first `html` run of this round stopped on an assertion of the oracle itself: it searched the
-  markup for the text `onload=`, and an attribute's value may hold that text inside its quotes. The
-  attribute list is the check. The assertion is gone, and the table has the rerun.
-- That first run added 5,255 inputs to the committed seed directories, which is why the recipe above
-  runs from a copy. They were removed. The seeds are the 109 that were committed.
+- Each target ran for its 300 seconds from a copy of the committed seeds, one after another, with
+  no other fuzz target running.
+- The runs of 6 December, which these replace, were made under a load average above 100 for part
+  of the time. No target wrote a slow-unit artifact then, and none did now.
+- The first `html` run of that earlier round stopped on an assertion of the oracle itself: it
+  searched the markup for the text `onload=`, and an attribute's value may hold that text inside
+  its quotes. The attribute list is the check. The assertion is gone, and the table has the reruns.
+- That first run added 5,255 inputs to the committed seed directories, which is why the recipe
+  above runs from a copy. They were removed. The seeds are the 109 that were committed.
 - On the machine that ran these, the unversioned `nightly` toolchain is a partial install, so the
   dated one was used in its place.
 
