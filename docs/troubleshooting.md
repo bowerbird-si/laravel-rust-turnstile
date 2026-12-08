@@ -24,21 +24,21 @@ Failures this package can give, with what causes each and how to fix it: a messa
 
 ### "The response parameter is invalid or has expired."
 
-**Cause:** the token is not 1 to 2048 bytes of printable ASCII, and nothing was sent. Or Cloudflare said so: the token is malformed, or older than five minutes.
+**Cause:** the token is not 1 to 2048 bytes of printable ASCII, and nothing was sent. Or Cloudflare found it invalid or malformed.
 
-**Fix:** for the first, look at what the client sends. For the second, the visitor sat on the form too long: ask for a new token.
+**Fix:** for the first, look at what the client sends. For the second, the visitor should take the challenge again.
 
 ### "The response parameter has already been validated before."
 
-**Cause:** the token was checked before. The visitor submitted twice, or the browser restored the page from its cache with the old token in it.
+**Cause:** Cloudflare sends this code as `timeout-or-duplicate` when the token has expired, which it does five minutes after it was made, or when it was validated before. The visitor submitted twice, or the browser restored the page from its cache with the old token in it.
 
 **Fix:** give the form a fresh token after a failed submission, with the widget's reset.
 
 ### "An internal error happened while validating the response."
 
-**Cause:** Cloudflare could not be reached in time, or its reply could not be read.
+**Cause:** Cloudflare could not be reached in time, or its reply could not be read, or a verdict came back after the total time.
 
-**Fix:** the package logs the reason at debug level, as `turnstile: attempt failed` and `turnstile: no verdict could be read`. Check that the server can reach `challenges.cloudflare.com` over HTTPS, also through a proxy, and that `TURNSTILE_CONNECT_TIMEOUT`, `TURNSTILE_TIMEOUT` and `TURNSTILE_TOTAL_TIMEOUT` are long enough for the network it is on.
+**Fix:** the package logs each failed attempt at debug level, as `turnstile: attempt failed`, and the final failure at warn level, as `turnstile: no verdict could be read`. Check that the server can reach `challenges.cloudflare.com` over HTTPS, also through a proxy, and that `TURNSTILE_CONNECT_TIMEOUT`, `TURNSTILE_TIMEOUT` and `TURNSTILE_TOTAL_TIMEOUT` are long enough for the network it is on.
 
 ### "An unexpected error occurred."
 

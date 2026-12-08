@@ -28,7 +28,7 @@ ignores the proxy settings of the environment, so nothing comes between the pack
 
 - Each attempt has `TURNSTILE_CONNECT_TIMEOUT` to connect and `TURNSTILE_TIMEOUT` in all.
 - The whole verification, attempts and waits included, ends within `TURNSTILE_TOTAL_TIMEOUT`. An attempt
-  that starts near the end gets only the time left.
+  that starts near the end gets only the time left, and a verdict read after that time is not accepted.
 - Another attempt is made only after a transport failure (no connection, a TLS error, a timeout) or HTTP
   408, 429 or a 5xx, and only when its wait fits in the time left. A permanent 4xx is not retried.
 - The wait is `retry_delay`, 100 milliseconds by default. A `Retry-After` header with a number of seconds

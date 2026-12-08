@@ -30,9 +30,9 @@ With `TURNSTILE_HOSTNAMES=example.com,www.example.com`, a token whose `hostname`
 and so is a pass that carries no `hostname`. A rule that names a hostname with `expect_hostname` uses its
 own list instead ([Validation](validation.md#expectations)).
 
-Leave the variable unset to accept any hostname. A value made of commas and spaces alone, such as `,`, gives
-no hostname, and the application refuses to start with it: it would read as "any hostname", which is not
-what such a setting means to say.
+Leave the variable unset to accept any hostname. A value made of commas and whitespace alone, such as
+`,`, or a comma and a line break, gives no hostname, and the application refuses to start with it: it
+would read as "any hostname", which is not what such a setting means to say.
 
 ### The visitor's address
 

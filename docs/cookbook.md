@@ -22,7 +22,7 @@ pub struct ContactForm {
     pub message: String,
 }
 
-async fn submit(Valid(form): Valid<ContactForm>) -> &'static str {
+pub async fn submit(Valid(form): Valid<ContactForm>) -> &'static str {
     "Thanks, we have your message."
 }
 ```
@@ -84,6 +84,16 @@ fn main() {
 - The `api` group puts the route at `/api/uploads`.
 - An invalid field answers `422` with the field's message, as for a form. The client reads `errors["cf-turnstile-response"]` and asks for a new token.
 - The widget for this client sets `data-action="upload"`.
+
+## Read the token from a field of your own
+
+A form may want the token under a name of its own. Tell the widget which field to write, and put the rule on that field.
+
+Program: `tests/quickstart.rs` runs the form with the field `captcha`, and `tests/cookbook.rs` checks the widget call.
+
+```html
+{{ turnstile_widget(data_response_field_name="captcha") }}
+```
 
 ```rust
 use laravel::Application;

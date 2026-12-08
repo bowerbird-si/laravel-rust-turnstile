@@ -48,7 +48,7 @@ pub struct ContactForm {
     pub message: String,
 }
 
-async fn submit(Valid(form): Valid<ContactForm>) -> &'static str {
+pub async fn submit(Valid(form): Valid<ContactForm>) -> &'static str {
     "Thanks, we have your message."
 }
 """

@@ -33,7 +33,7 @@
     },
     {
       "ability": "client.siteverify.malformed-body",
-      "php": "Only success and error-codes are read from the body, loosely: the key must be spelled success, other shapes are cast.",
+      "php": "Only success and error-codes are read from a 200 body, loosely: a repeated key takes its last value, success true beside error codes passes, and a success that is missing or not a boolean, or a body that is not JSON, gives a failure with no codes.",
       "ports": "Fail closed with internal-error unless the reply is an HTTP 200 JSON object with exactly one boolean success key and an array of string error-codes, within 64 KiB, with no key repeated at any depth."
     },
     {
@@ -43,7 +43,7 @@
     },
     {
       "ability": "client.siteverify.retry",
-      "php": "Http::retry(3, 100): three attempts on any non-200 reply or transport error, with the HTTP client's default timeouts.",
+      "php": "Http::retry(3, 100): three attempts on any reply that fails, 400 and 500 included, and on a connection error, with the HTTP client's default timeouts. A 201 is not retried.",
       "ports": "At most TURNSTILE_ATTEMPTS attempts, one request each, within connect, per-attempt and total deadlines, retrying only transport errors and HTTP 408, 429 and 5xx, with one UUID idempotency_key shared by the retries."
     },
     {
@@ -108,8 +108,8 @@
     },
     {
       "ability": "provider.registration",
-      "php": "The provider merges a config file, publishes the views and the translations, binds ClientInterface as a scoped instance and registers two Blade components.",
-      "ports": "Read the settings from the environment, register one client per application, the template functions and the token field's dont_flash, and publish nothing: the markup is code, and a Messages value replaces the texts."
+      "php": "The provider registers publishable views and translations, binds ClientInterface as a scoped instance, registers two Blade components, and Laravel finds it through Composer. It merges no config file: the application's own services.turnstile holds the key and the secret.",
+      "ports": "Read the settings from the environment, be registered by the application, register one client per application, the template functions and the token field's dont_flash, and publish nothing: the markup is code, and a Messages value replaces the texts."
     }
   ]
 }

@@ -32,7 +32,7 @@ Linux x86_64, rustc 1.102.0-nightly (5f4effd57 2026-11-13), cargo-fuzz 0.13.2, A
 
 | Target | Date | Executions | Edges covered | Corpus inputs | Result |
 | --- | --- | ---: | ---: | ---: | --- |
-| `parse_reply` | 6 and 7 December 2026 | 5,546,773 | 1,077 | 1,383 | No crash |
+| `parse_reply` | 8 December 2026 | 16,841,635 | 1,222 | 1,613 | No crash |
 | `text_inputs` | 6 and 7 December 2026 | 15,448,775 | 157 | 50 | No crash |
 | `html` | 7 December 2026 | 2,087,876 | 1,083 | 1,645 | No crash |
 | `callback_name` | 6 and 7 December 2026 | 3,125,439 | 248 | 28 | No crash |
@@ -41,12 +41,16 @@ Linux x86_64, rustc 1.102.0-nightly (5f4effd57 2026-11-13), cargo-fuzz 0.13.2, A
 These runs follow the first review round, which changed the reply reader, the markup builders, the
 idempotency key and two oracles. They replace the runs of 5 and 6 December, which were made before it.
 
+On 8 December the lockfiles moved from `serde_json` 1.0.154 to 1.0.157, which closes
+RUSTSEC-2026-0649 and RUSTSEC-2026-0650. `parse_reply` is the one target that calls that crate, and it
+was run again on the new version. The other four do not call it, and keep their runs of 6 and 7 December.
+
 Things about these runs:
 
-- Four targets ran on the night of 6 December and finished after midnight, so they carry both dates.
-  `html` ran on 7 December, after its oracle was corrected.
-- The host was carrying other builds, with a load average above 100 for part of the time. No target
-  wrote a slow-unit artifact.
+- `text_inputs`, `callback_name` and `endpoint` ran on the night of 6 December and finished after
+  midnight, so they carry both dates. `html` ran on 7 December, after its oracle was corrected.
+- The host was carrying other builds on 6 December, with a load average above 100 for part of the
+  time. No target wrote a slow-unit artifact.
 - The first `html` run of this round stopped on an assertion of the oracle itself: it searched the
   markup for the text `onload=`, and an attribute's value may hold that text inside its quotes. The
   attribute list is the check. The assertion is gone, and the table has the rerun.

@@ -51,7 +51,8 @@ could not be read is never a pass by default.
   with `connect_timeout <= timeout <= total_timeout` checked when the application boots, and each
   short enough for a clock to count to. `TurnstileClient::new` makes the same checks.
 - An attempt gets the shorter of `timeout` and the time left before `total_timeout`, so the whole
-  verification ends within `total_timeout`, attempts and waits included.
+  verification ends within `total_timeout`, attempts and waits included. A verdict read after that
+  moment is not a pass: `a_verdict_read_after_the_total_time_is_not_a_pass`.
 - Another attempt is made only after a transport failure or HTTP 408, 429 or a 5xx, and only when
   its wait fits in the time left. A permanent 4xx is not retried.
 - A `Retry-After` header that gives a number of seconds is honoured when it fits.
@@ -153,6 +154,7 @@ do a thing once, such as spending a balance, keeps its own guard.
   redirect to a server that would pass, and a reply past the cap each fail. The same file shows the
   framework's HTTP fake answering the application's own client and not the verification, and, in a
   child process, a loopback endpoint reached through a proxy setting that stops an ordinary client.
+  The control's request has a reply waiting on the server, and never takes it.
 - Three of those controls were checked by breaking them: with redirects on, the proxy exemption
   off, or the per-attempt deadline removed, their tests fail, each for its own reason. They were
   restored, and the file's contents are as before.
@@ -162,7 +164,8 @@ do a thing once, such as spending a balance, keeps its own guard.
   the widget's action, one made for another action, and the old input of the token field.
 - `tests/conformance.rs` and `tests/conformance_more.rs` replay the PHP fixtures through the
   provider, the rule, the fake and the templates, each against a local server.
-- The fuzz targets are in `fuzz/`, one per parser of untrusted input. [Fuzzing](fuzzing.md) has
+- The fuzz targets are in `fuzz/`, one per parser of untrusted input in the core crate. The
+  transport's `Retry-After` reader is in the adapter and has unit tests only. [Fuzzing](fuzzing.md) has
   the targets and the runs.
 - An independent `review-port` audit and a security review are recorded on the release pull
   request.

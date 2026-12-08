@@ -160,7 +160,7 @@ id = "client.siteverify.malformed-body"
 upstream = "Client::siteverify() HTTP 200 malformed JSON, oversized body, or non-array error-codes"
 status = "diverged"
 core = true
-reason = "A 200 body is read loosely: a success flag that is missing or not a boolean, or a repeated key, gives a failure with no codes. The port fails closed with internal-error unless the reply is an HTTP 200 JSON object of at most 64 KiB with one boolean success key, no key repeated at any depth, and an array of string error-codes."
+reason = "Only success and error-codes are read from a 200 body, loosely: a repeated key takes its last value, success true beside error codes passes, and a success that is missing or not a boolean, or a body that is not JSON, gives a failure with no codes. The port fails closed with internal-error unless the reply is an HTTP 200 JSON object of at most 64 KiB with one boolean success, no key repeated at any depth, and an array of string error-codes."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_reply_that_is_not_read_fails_closed_after_one_request",
   "crates/laravel-rust-turnstile/tests/conformance.rs::raw_bodies_are_read_strictly",
@@ -194,7 +194,7 @@ id = "client.siteverify.retry"
 upstream = "Client::siteverify() Http::retry(3, 100) retry and timeout policy"
 status = "diverged"
 core = true
-reason = "Http::retry(3, 100) makes three attempts on any non-200 reply, 400 included, with the HTTP client's default timeouts. The port makes at most TURNSTILE_ATTEMPTS attempts, one request each, within connect, per-attempt and total deadlines, retries only transport failures and HTTP 408, 429 and 5xx, and shares one idempotency key, a UUID."
+reason = "Http::retry(3, 100) makes three attempts on any reply that fails, 400 and 500 included, and on a connection error, with the HTTP client's default timeouts. A 201 is not retried. The port makes at most TURNSTILE_ATTEMPTS attempts, one request each, within connect, per-attempt and total deadlines, retries only transport failures and HTTP 408, 429 and 5xx, and shares one idempotency key, a UUID."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::only_transient_failures_are_retried_with_one_idempotency_key",
   "crates/laravel-rust-turnstile/tests/conformance.rs::exhausted_attempts_fail_closed",
@@ -549,7 +549,7 @@ id = "provider.registration"
 upstream = "LaravelCloudflareTurnstileServiceProvider package registration and boot hooks"
 status = "diverged"
 core = true
-reason = "The provider merges a config file, publishes the views and the translations for editing, binds ClientInterface as a scoped instance and registers two Blade components. The port reads its settings from the environment, registers one client per application, the template functions and the token field's dont_flash, and has nothing to publish: the markup is code, and a Messages value replaces the texts."
+reason = "The provider registers publishable views and translations, binds ClientInterface as a scoped instance, registers two Blade components, and Laravel finds it through Composer. It merges no config file: the application's own services.turnstile holds the key and the secret. The port reads its settings from the environment, is registered by the application, registers one client per application, the template functions and the token field's dont_flash, and publishes nothing: the markup is code, and a Messages value replaces the texts."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_client_is_one_scoped_service_named_by_the_interface",
   "crates/laravel-rust-turnstile/tests/conformance.rs::the_site_key_is_read_from_the_environment",
