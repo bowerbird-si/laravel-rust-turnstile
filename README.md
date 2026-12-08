@@ -107,16 +107,17 @@ Each difference, one per diverged ability in [`parity.toml`](parity.toml), in th
    config. Here there is no such argument: the configured secret is sent.
 5. **Bad tokens.** PHP sends any string to Cloudflare, empty, with control characters or multibyte bytes
    included. Here such a token fails locally, and no request is made.
-6. **Reading the reply.** PHP reads a 200 reply loosely: a repeated key takes its last value, `success: true`
-   beside error codes passes, and a `success` that is missing or not a boolean, or a body that is not
-   JSON, gives a failure with no codes. Here a reply counts only when it is an HTTP 200 JSON object of
-   at most 64 KiB, with one boolean `success`, no key repeated at any depth, and an array of string
-   `error-codes`. Anything else is `internal-error`.
+6. **Reading the reply.** PHP reads a 200 body for two keys: a pass needs `success` to be the boolean `true`,
+   whatever else the body says, and a repeated key takes its last value. Any other reply is a failure whose
+   codes are the body's `error-codes` as PHP casts them to an array, so a missing key or a body that is
+   not JSON gives none. Here a reply counts only when it is an HTTP 200 JSON object of at most 64 KiB,
+   with one boolean `success`, no key repeated at any depth, and an `error-codes` that is an array of
+   strings when it is present. Anything else is `internal-error`.
 7. **Redirects.** PHP follows up to five redirects, as a GET, and trusts the reply at the end. Here
    redirects are not followed.
 8. **Retries.** PHP's `Http::retry(3, 100)` makes three attempts on any reply that fails, `400` and `500`
    included, and on a connection error, with the HTTP client's default timeouts. A 201 is not retried.
-   Here there are at most `TURNSTILE_ATTEMPTS` attempts, one request each, within a connect, a
+   Here there are at most `TURNSTILE_ATTEMPTS` attempts, one request each at most, within a connect, a
    per-attempt and a total deadline, only after a transport failure or HTTP 408, 429 or 5xx, with one
    idempotency key.
 9. **The response's shape.** PHP's `SiteverifyResponse` has a public constructor and public `success` and
@@ -195,7 +196,7 @@ covers the rule, the widget and testing.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-137 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
+141 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

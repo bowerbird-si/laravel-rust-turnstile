@@ -117,7 +117,9 @@ let _builder = Application::configure().with_errors(|errors, _config| {
 
 ## Check a token where no form rule runs
 
-A webhook, a queue job or a command has no form for the rule. Resolve the client and check the token yourself.
+A request made by the page's own script, a queue job or a command has no form for the rule. Resolve the client and check the token yourself.
+
+Turnstile proves that a browser solved a challenge. It does not say who sent a request, and a request from another server never carries a token: a provider's webhook authenticates itself, with the signature the provider documents, and not with Turnstile.
 
 Program: `crates/laravel-rust-turnstile/examples/verify_outside_a_form.rs`, run by `tests/cookbook.rs`.
 
@@ -135,7 +137,7 @@ pub async fn verify(token: &str, action: &str) -> laravel::Result<()> {
 
 async fn received(request: Request) -> laravel::Result<Json<serde_json::Value>> {
     let token = request.header("x-turnstile-token").unwrap_or_default();
-    verify(token, "payment").await?;
+    verify(token, "subscribe").await?;
     Ok(Json(serde_json::json!({ "accepted": true })))
 }
 ```
@@ -143,3 +145,4 @@ async fn received(request: Request) -> laravel::Result<Json<serde_json::Value>> 
 - `Err` means the token did not pass, it was made for another action, or no client is registered. A verification that could not be made fails the token: the function never passes a token because Cloudflare was unreachable.
 - The hostnames from `TURNSTILE_HOSTNAMES` apply here too, unless the expectations name a hostname.
 - The handler above returns the error as its response. Answer your clients the way they expect, by matching on the error instead of returning it.
+- The handler authenticates the visitor the way its application does. The check above is one more thing it asks of the request, not the only one.

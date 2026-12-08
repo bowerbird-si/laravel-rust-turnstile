@@ -16,7 +16,7 @@ text = "A token passes only on a well-formed reply from Cloudflare. An outage, a
 
 [[feature]]
 title = "Bounded requests"
-text = "Each verification ends within a total deadline, tries again only after a transport failure or a transient status, and carries one idempotency key."
+text = "Each verification waits no longer than a total deadline, tries again only after a transport failure or a transient status, and carries one idempotency key."
 
 [[feature]]
 title = "Claims checked"

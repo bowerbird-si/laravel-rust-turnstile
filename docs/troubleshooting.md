@@ -24,7 +24,7 @@ Failures this package can give, with what causes each and how to fix it: a messa
 
 ### "The response parameter is invalid or has expired."
 
-**Cause:** the token is not 1 to 2048 bytes of printable ASCII, and nothing was sent. Or Cloudflare found it invalid or malformed.
+**Cause:** the token is not 1 to 2048 bytes of printable ASCII, and nothing was sent. Or Cloudflare found it invalid, malformed or expired.
 
 **Fix:** for the first, look at what the client sends. For the second, the visitor should take the challenge again.
 
@@ -36,9 +36,9 @@ Failures this package can give, with what causes each and how to fix it: a messa
 
 ### "An internal error happened while validating the response."
 
-**Cause:** Cloudflare could not be reached in time, or its reply could not be read, or a verdict came back after the total time.
+**Cause:** Cloudflare could not be reached in time, or its reply could not be read, or a pass came back after its attempt's time or after the total time.
 
-**Fix:** the package logs each failed attempt at debug level, as `turnstile: attempt failed`, and the final failure at warn level, as `turnstile: no verdict could be read`. Check that the server can reach `challenges.cloudflare.com` over HTTPS, also through a proxy, and that `TURNSTILE_CONNECT_TIMEOUT`, `TURNSTILE_TIMEOUT` and `TURNSTILE_TOTAL_TIMEOUT` are long enough for the network it is on.
+**Fix:** the package logs each failed attempt at debug level, as `turnstile: attempt failed`, and the final failure at warn level, as `turnstile: no verdict could be read`. A pass read out of time is refused with a warning of its own, `turnstile: a pass was read after its attempt's time or the total time; failing closed`. Check that the server can reach `challenges.cloudflare.com` over HTTPS, also through a proxy, and that `TURNSTILE_CONNECT_TIMEOUT`, `TURNSTILE_TIMEOUT` and `TURNSTILE_TOTAL_TIMEOUT` are long enough for the network it is on.
 
 ### "An unexpected error occurred."
 
@@ -53,10 +53,11 @@ The provider checks the settings when the application boots, and the error names
 | Error | Cause | Fix |
 | --- | --- | --- |
 | `TURNSTILE_SECRET_KEY is set, but it is not a usable key.` | The value has a space, a line break or a character outside printable ASCII, as quotes or a trailing newline from an `.env` file do. | Copy the key again, exactly as Cloudflare gives it. The error never shows the key. |
-| `TURNSTILE_HOSTNAMES gives no hostname.` | The variable holds commas and spaces alone, which would read as "any hostname". | List the hostnames, or unset the variable to accept any. |
+| `TURNSTILE_HOSTNAMES gives no hostname.` | The variable is set but holds no hostname: commas and spaces alone, or a blank value. Either would read as "any hostname". | List the hostnames, or unset the variable to accept any. Unsetting it removes the check on purpose: a token made for another site with the same site key then passes. |
+| `TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY hold the same key.` | The secret key was pasted into the site key's variable. The site key is public, and every widget would print it. | Put each key in its own variable. |
 | `TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY have to be set in production` | Production, `APP_ENV=production`, needs both keys. | Set both. |
 | `uses one of Cloudflare's test keys in production` | A test key passes every token. | Use the keys of a real widget. |
-| `turnstile.endpoint has to be an https URL, or http on a loopback address` | The `endpoint` setting points somewhere the secret must not go. | Use `https`, or `http` on a loopback address for a local test server. |
+| `turnstile.endpoint has to be an https URL, or http on a loopback address` | The `endpoint` setting points somewhere the secret must not go. | Use `https`, or `http` on a loopback address written as an address, such as `http://127.0.0.1:8080`, for a local test server. `localhost` is a name, and is not accepted. |
 | `connect_timeout <= timeout <= total_timeout`, `above zero`, or `lengths of time the clock can count to` | The three timeouts are out of order, zero, or too large. | Keep `TURNSTILE_CONNECT_TIMEOUT` at most `TURNSTILE_TIMEOUT`, and that at most `TURNSTILE_TOTAL_TIMEOUT`, all above zero. |
 | `turnstile.attempts has to be between 1 and 5` | `TURNSTILE_ATTEMPTS` is out of range. | Set it from 1 to 5. |
 

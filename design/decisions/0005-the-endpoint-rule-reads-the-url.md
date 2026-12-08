@@ -20,3 +20,8 @@ or a loopback IP address.
 - No new crate in an application's build: `laravel-rust` and its client already depend on `url`.
 - `https:///x` is accepted. The URL parser reads it as `https://x/`, so it is an https endpoint; the
   hand-written version refused it only because it could not read it.
+
+## Later
+
+[0010](0010-cleartext-only-to-a-loopback-address.md) narrows this decision: for `http` a name is
+no longer accepted, only a loopback IP address. The rest stands.

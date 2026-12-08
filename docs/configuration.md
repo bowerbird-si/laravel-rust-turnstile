@@ -13,7 +13,7 @@ The `TurnstileConfig` section reads the keys and the request settings from the e
 | `TURNSTILE_LOCALE` | `en` | Language of the validation messages: `en` or `ar`. Any other value falls back to English. |
 | `TURNSTILE_TIMEOUT` | 5 seconds | How long one attempt may take. |
 | `TURNSTILE_CONNECT_TIMEOUT` | 3 seconds | How long connecting may take. |
-| `TURNSTILE_TOTAL_TIMEOUT` | 10 seconds | How long the whole verification may take, attempts and waits included. |
+| `TURNSTILE_TOTAL_TIMEOUT` | 10 seconds | How long the attempts and waits of one verification may take in all. |
 | `TURNSTILE_ATTEMPTS` | 3 | Attempts in total, from 1 to 5. PHP also makes three. |
 
 The timeouts are whole seconds.
@@ -30,9 +30,10 @@ With `TURNSTILE_HOSTNAMES=example.com,www.example.com`, a token whose `hostname`
 and so is a pass that carries no `hostname`. A rule that names a hostname with `expect_hostname` uses its
 own list instead ([Validation](validation.md#expectations)).
 
-Leave the variable unset to accept any hostname. A value made of commas and whitespace alone, such as
-`,`, or a comma and a line break, gives no hostname, and the application refuses to start with it: it
-would read as "any hostname", which is not what such a setting means to say.
+Leave the variable unset to accept any hostname. A value that is set but gives no hostname stops the
+application: it would read as "any hostname", which is not what a set value means to say. That goes for
+commas and whitespace alone, such as `,` or a comma and a line break, as much as for a blank value.
+Unsetting the variable removes the check on purpose.
 
 ### The visitor's address
 
@@ -58,21 +59,24 @@ let _builder = Application::configure().with_config(|config, _env| {
 
 - `retry_delay`: how long to wait before another attempt. Default 100 milliseconds, as PHP.
 - `endpoint`: where the request goes. Default `https://challenges.cloudflare.com/turnstile/v0/siteverify`.
-  It must be `https`, or `http` on a loopback address (`127.0.0.1`, `[::1]`, `localhost`) so a local
-  test server can stand in for Cloudflare. A loopback endpoint ignores the proxy settings of the
-  environment.
+  It must be `https`, or `http` on a loopback address written as an address, `127.0.0.1` or `[::1]`, so a
+  local test server can stand in for Cloudflare. `localhost` is a name, and is not accepted for `http`:
+  the system says which machine a name stands for. An `http` loopback endpoint ignores the proxy settings
+  of the environment.
 - `messages`: replaces the validation messages. `None`, the default, uses the locale's.
 
 ## Checks at boot
 
 When the application boots, the section is checked:
 
-- `endpoint` is `https`, or `http` on a loopback address.
+- `endpoint` is `https`, or `http` on a loopback IP address.
 - The timeouts are above zero, `connect_timeout <= timeout <= total_timeout`, and no longer than a clock
   can count to.
 - `attempts` is between 1 and 5.
 - Each entry of `TURNSTILE_HOSTNAMES` is a hostname with no spaces.
 - `TURNSTILE_SECRET_KEY`, when it is set, is a usable key.
+- `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` do not hold the same key. The site key is public.
+- `TURNSTILE_HOSTNAMES`, when it is set, gives at least one hostname.
 
 An application that fails a check does not start, and the error names the setting. It never contains a
 key. `TurnstileClient::new` makes the same checks, so a client built by hand cannot send the secret to an

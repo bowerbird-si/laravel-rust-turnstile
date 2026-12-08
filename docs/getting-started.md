@@ -86,8 +86,9 @@ struct ContactForm {
 
 A handler that takes `Valid<ContactForm>` runs only after Cloudflare has passed the token.
 `expect_action("contact")` also requires the token to have been made for a widget with
-`data-action="contact"`; leave it out if your widget sets no action. The full program is the README's
-[quick start](https://github.com/bowerbird-si/laravel-rust-turnstile#quick-start).
+`data-action="contact"`; leave it out if your widget sets no action. The code of this guide, as one
+program, is the README's [quick start](https://github.com/bowerbird-si/laravel-rust-turnstile#quick-start):
+an example that CI compiles and a test runs inside an application. It does not run on its own.
 
 ## What happens with a bad token
 

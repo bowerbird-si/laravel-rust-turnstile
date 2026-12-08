@@ -160,7 +160,7 @@ id = "client.siteverify.malformed-body"
 upstream = "Client::siteverify() HTTP 200 malformed JSON, oversized body, or non-array error-codes"
 status = "diverged"
 core = true
-reason = "Only success and error-codes are read from a 200 body, loosely: a repeated key takes its last value, success true beside error codes passes, and a success that is missing or not a boolean, or a body that is not JSON, gives a failure with no codes. The port fails closed with internal-error unless the reply is an HTTP 200 JSON object of at most 64 KiB with one boolean success, no key repeated at any depth, and an array of string error-codes."
+reason = "A 200 body is read for two keys. A pass needs success to be the boolean true, whatever else the body says, and a repeated key takes its last value. Any other reply is a failure whose codes are the body's error-codes as PHP casts them to an array: a string becomes a list of one, and a missing key or a body that is not JSON gives none. The port fails closed with internal-error unless the reply is an HTTP 200 JSON object of at most 64 KiB with one boolean success, no key repeated at any depth, and an array of string error-codes when the key is present. A failure may carry no codes."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_reply_that_is_not_read_fails_closed_after_one_request",
   "crates/laravel-rust-turnstile/tests/conformance.rs::raw_bodies_are_read_strictly",

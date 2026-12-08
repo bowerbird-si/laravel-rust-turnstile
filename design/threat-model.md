@@ -42,26 +42,31 @@ could not be read is never a pass by default.
 - One HTTP client per `TurnstileClient`, built once from its settings. It is the package's own:
   no hook, no setting and no fake of the application's client applies to it, and the framework's
   HTTP fake cannot answer a verification. Redirects are off, and so are the HTTP library's own
-  retries of a refused connection, so one attempt is one request on the wire and this crate alone
-  decides what is tried again.
+  retries of a refused connection, so one attempt puts at most one request on the wire and this
+  crate alone decides what is tried again.
 - The client is built with the framework's TLS provider, installed when the process has none. The
   framework installs the same one when it creates an application; this covers a client built by
   hand, before or without one.
 - `connect_timeout`, `timeout` for one attempt, and `total_timeout` for the whole verification,
   with `connect_timeout <= timeout <= total_timeout` checked when the application boots, and each
   short enough for a clock to count to. `TurnstileClient::new` makes the same checks.
-- An attempt gets the shorter of `timeout` and the time left before `total_timeout`, so the whole
-  verification ends within `total_timeout`, attempts and waits included. A verdict read after that
-  moment is not a pass: `a_verdict_read_after_the_total_time_is_not_a_pass`.
+- An attempt gets the shorter of `timeout` and the time left before `total_timeout`, so no attempt
+  waits past `total_timeout`, attempts and waits included. A pass counts only when it was read by
+  the end of its attempt or by `total_timeout`, whichever came first:
+  `a_pass_read_out_of_time_is_not_a_pass`. The deadlines bound the waiting: the reply is parsed
+  after the last byte, and the clock is read after that, so the call returns a moment later.
 - Another attempt is made only after a transport failure or HTTP 408, 429 or a 5xx, and only when
   its wait fits in the time left. A permanent 4xx is not retried.
 - A `Retry-After` header that gives a number of seconds is honoured when it fits.
 - When more than one attempt is allowed and the caller gave no key, one `idempotency_key` per
-  verification, a UUID made here, so Cloudflare can tell a repeated request from a reused token. A
-  key the caller gave is sent as it is, on every attempt; it has to be a UUID.
-- The endpoint has to be `https`, or `http` on a loopback address for a local test server. It is
-  read with the same URL parser the HTTP client uses, so a host written in an unusual form is
-  judged by where it points. A loopback endpoint ignores the proxy settings of the environment.
+  verification, a UUID made from the operating system's randomness by a call that can fail. When
+  it fails the token fails, and nothing panics. A key the caller gave is sent as it is, on every
+  attempt; it has to be a UUID.
+- The endpoint has to be `https`, or `http` on a loopback address written as an address for a
+  local test server. It is read with the same URL parser the HTTP client uses, so a host written
+  in an unusual form is judged by where it points. A name is not accepted for `http`: which
+  machine it stands for is the system's to say, and a wrong answer would send the secret there in
+  clear. An `http` loopback endpoint ignores the proxy settings of the environment.
 
 A verification needs no application, only an async runtime, so there is no context a caller can be
 missing.
@@ -77,10 +82,11 @@ missing.
   parse by printing it.
 - The package logs why an attempt failed, as a fixed word or number, and never a byte of the reply.
   A rejection is logged with its kind and the codes Cloudflare documents; an unknown code is shown
-  as `Unknown(..)`, and the action a rule expected is not shown. On a pass it logs nothing, and its
-  HTTP client logs nothing either. `tests/redaction.rs` records what is logged on a pass, a
-  rejection from a reply, a network failure and a missing secret, and asserts that the secret, a
-  token, a `cdata`, a reply's unknown code and a rule's expected action appear in none of it.
+  as `Unknown(..)`, and the action a rule expected is not shown. On a pass the package logs
+  nothing. `tests/redaction.rs` records the package's events on a pass, a rejection from a reply,
+  a network failure and a missing secret, event fields and not span fields, and asserts that the
+  secret, a token, a `cdata`, a reply's unknown code and a rule's expected action appear in none
+  of them. What the HTTP library underneath may log on its own was not measured.
 - The local server the package's tests use records what it is sent, secret included, because the
   tests assert on it. It exists only in tests, which is why the package's tests use made-up keys.
 - `cf-turnstile-response` is registered with `dont_flash`, so a rejected form does not echo the
@@ -88,9 +94,10 @@ missing.
   another field registers that path itself, as the validation guide shows, and
   `tests/quickstart.rs` checks both that an unregistered field is flashed back and that a
   registered one is not.
-- Cloudflare's published test keys answer every token the same way, pass or fail, without proving
-  a visitor solved anything. In production (`APP_ENV=production`) the application refuses to boot
-  with one, or without both keys.
+- Cloudflare's published test keys answer tokens without a visitor solving anything. In
+  production (`APP_ENV=production`) the application refuses to boot with one, or without both
+  keys. The site key is public, so an application with the same key in both settings refuses to
+  boot too.
 
 ### Input bounds and an implicit rule
 
@@ -114,7 +121,8 @@ fails locally with `invalid-input-response`.
   output names neither an unknown code nor the expected action. A `SiteverifyResponse` does carry
   the reply's fields: an application that logs one logs what Cloudflare sent.
 - A pass made by the test fake carries no claims and is not checked against expectations. A reply
-  given to the fake with `respond_with` is read from the wire and is checked.
+  given to the fake with `respond_with` is returned as it was made, and is checked against the
+  expectations, unless it was made as an unclaimed pass.
 - The fake installs only in the testing environment, `APP_ENV=testing`. A name that is merely not
   `production`, such as a misspelt one, does not take one. A fake that passes every token must not
   be one forgotten call away from an open form. Removing it is allowed anywhere.
@@ -132,9 +140,10 @@ fails locally with `invalid-input-response`.
 - The load callback is not an attribute. Its name, a plain identifier, goes into the script's
   address as Cloudflare's own `onload` parameter, so no inline event handler is written.
 - The attributes the package sets itself cannot be given as attributes: `src`, `async`, `defer`,
-  `nonce` and `onload` on the script tag; `data-sitekey` and `class` on the widget. `nonce`,
-  `onload` and the widget's `class` have their own arguments, and a later one replaces an earlier
-  one. In the template functions no name can be given twice.
+  `nonce` and `onload` on the script tag; `data-sitekey` and `class` on the widget. `nonce` and
+  `onload` have their own arguments, and a later one replaces an earlier one. The widget's `class`
+  keeps every class it is given. In the template functions no name can be given twice, and a
+  number is a value: `0` and `1` are printed, not read as `false` and `true`.
 - Every value is escaped. The widget's site key comes from the configuration.
 - No Livewire `<script>` is generated.
 - The Content Security Policy nonce is read when the template renders.
@@ -150,11 +159,13 @@ do a thing once, such as spending a balance, keeps its own guard.
 
 - `crates/laravel-rust-turnstile/tests/http_server.rs` runs the client against a real local server:
   a stalled body ends within 1 s of a 400 ms budget while the server holds the connection for 8 s;
-  three attempts of 500 ms end between 550 ms and 900 ms with a 600 ms total; a truncated reply, a
+  three attempts of 500 ms end between 550 ms and 900 ms with a 600 ms total, with one or two
+  requests reaching the server; a truncated reply, a
   redirect to a server that would pass, and a reply past the cap each fail. The same file shows the
   framework's HTTP fake answering the application's own client and not the verification, and, in a
-  child process, a loopback endpoint reached through a proxy setting that stops an ordinary client.
-  The control's request has a reply waiting on the server, and never takes it.
+  child process, a loopback endpoint reached through a proxy setting that stops an ordinary client,
+  in a child that clears the machine's own proxy exemptions. The control's request has a reply
+  waiting on the server, and never takes it.
 - Three of those controls were checked by breaking them: with redirects on, the proxy exemption
   off, or the per-attempt deadline removed, their tests fail, each for its own reason. They were
   restored, and the file's contents are as before.
@@ -163,7 +174,8 @@ do a thing once, such as spending a balance, keeps its own guard.
   read from the guide, through the README's program: the page, a submission with a token made for
   the widget's action, one made for another action, and the old input of the token field.
 - `tests/conformance.rs` and `tests/conformance_more.rs` replay the PHP fixtures through the
-  provider, the rule, the fake and the templates, each against a local server.
+  provider, the rule, the fake and the templates: the client cases against a local server, the fake
+  and template cases without one.
 - The fuzz targets are in `fuzz/`, one per parser of untrusted input in the core crate. The
   transport's `Retry-After` reader is in the adapter and has unit tests only. [Fuzzing](fuzzing.md) has
   the targets and the runs.

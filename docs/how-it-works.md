@@ -17,18 +17,23 @@ The token fails in each case.
 
 The request goes on an HTTP client of the package's own. Nothing of the application's client applies to it:
 no hook, no setting, and no fake, so nothing in the application can answer the verification in Cloudflare's
-place. Redirects are not followed: a redirect is a failure. One attempt is one request on the wire, and the
-package alone decides what is tried again. A verification needs no application, only an async runtime, so a
-command or a queue job can make one.
+place. Redirects are not followed: a redirect is a failure. One attempt puts at most one request on the
+wire, and the package alone decides what is tried again. A verification needs no application, only an
+async runtime, so a command or a queue job can make one.
 
-The endpoint must be `https`, or `http` on a loopback address for a local test server. A loopback endpoint
-ignores the proxy settings of the environment, so nothing comes between the package and the server.
+The endpoint must be `https`, or `http` on a loopback address for a local test server, written as an
+address: `127.0.0.1` or `[::1]`. `localhost` is a name, and which machine a name stands for is the
+system's to say, so it is not accepted for `http`. An `http` loopback endpoint ignores the proxy settings
+of the environment, so nothing comes between the package and the server.
 
 ## Attempts and deadlines
 
 - Each attempt has `TURNSTILE_CONNECT_TIMEOUT` to connect and `TURNSTILE_TIMEOUT` in all.
-- The whole verification, attempts and waits included, ends within `TURNSTILE_TOTAL_TIMEOUT`. An attempt
-  that starts near the end gets only the time left, and a verdict read after that time is not accepted.
+- No attempt waits past `TURNSTILE_TOTAL_TIMEOUT`, attempts and waits included. An attempt that
+  starts near the end gets only the time left.
+- A pass counts only when it was read by the end of its own attempt or by `TURNSTILE_TOTAL_TIMEOUT`,
+  whichever came first. The clock is read once the reply is parsed, which comes after the last byte, so
+  the call returns a moment later than the time it enforces. A refusal is kept as it is.
 - Another attempt is made only after a transport failure (no connection, a TLS error, a timeout) or HTTP
   408, 429 or a 5xx, and only when its wait fits in the time left. A permanent 4xx is not retried.
 - The wait is `retry_delay`, 100 milliseconds by default. A `Retry-After` header with a number of seconds

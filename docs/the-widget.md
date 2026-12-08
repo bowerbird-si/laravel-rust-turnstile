@@ -100,7 +100,8 @@ renders
 
 The mapping can also be the one positional argument: `{{ turnstile_widget({"data-theme": "dark"}) }}`. It is
 a template error to give it in both ways, to give something that is not a mapping, or to give one attribute
-twice, as in `attrs={"data-theme": "a"}, data_theme="b"`.
+twice, as in `attrs={"data-theme": "a"}, data_theme="b"`. A keyword argument set to `none`, as in
+`attrs=none`, is dropped by the template engine before the function is called, so it counts as not given.
 
 One rule for the values, on both tags:
 

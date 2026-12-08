@@ -33,8 +33,8 @@
     },
     {
       "ability": "client.siteverify.malformed-body",
-      "php": "Only success and error-codes are read from a 200 body, loosely: a repeated key takes its last value, success true beside error codes passes, and a success that is missing or not a boolean, or a body that is not JSON, gives a failure with no codes.",
-      "ports": "Fail closed with internal-error unless the reply is an HTTP 200 JSON object with exactly one boolean success key and an array of string error-codes, within 64 KiB, with no key repeated at any depth."
+      "php": "A 200 body is read for two keys. A pass needs success to be the boolean true, whatever else the body says, and a repeated key takes its last value. Any other reply is a failure whose codes are the body's error-codes as PHP casts them to an array: a string becomes a list of one, and a missing key or a body that is not JSON gives none.",
+      "ports": "Fail closed with internal-error unless the reply is an HTTP 200 JSON object with exactly one boolean success key, no key repeated at any depth, and an array of string error-codes when the key is present, within 64 KiB. A failure may carry no codes."
     },
     {
       "ability": "client.siteverify.fail-closed",
