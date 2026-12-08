@@ -34,6 +34,8 @@ Leave the variable unset to accept any hostname. A value that is set but gives n
 application: it would read as "any hostname", which is not what a set value means to say. That goes for
 commas and whitespace alone, such as `,` or a comma and a line break, as much as for a blank value.
 Unsetting the variable removes the check on purpose.
+A value that is not UTF-8 never arrives: the framework's environment reader leaves such a variable
+out, so it reads as unset.
 
 ### The visitor's address
 
