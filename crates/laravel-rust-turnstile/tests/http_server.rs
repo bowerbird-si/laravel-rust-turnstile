@@ -233,7 +233,9 @@ async fn a_loopback_endpoint_ignores_a_proxy_the_environment_names() {
     if std::env::var_os(CHILD).is_some() {
         // The proxy setting is read when a client is built, and it is the whole process's. So
         // this part runs in a copy of the test binary, where it cannot reach another test.
-        let server = Server::start(vec![pass()]);
+        // Two passes: one for the verification, one for the control's request. A control request
+        // that reached the server would then succeed, and fail the test.
+        let server = Server::start(vec![pass(), pass()]);
         let response = client(&server, Duration::from_secs(2)).siteverify("tok").await;
         assert!(
             response.is_success(),
@@ -248,6 +250,8 @@ async fn a_loopback_endpoint_ignores_a_proxy_the_environment_names() {
             outcome.is_err(),
             "the proxy setting was not in effect, so the check above proves nothing"
         );
+        // Nothing of the control's request arrived: its reply is still waiting.
+        server.assert_sent_count(1);
         return;
     }
 

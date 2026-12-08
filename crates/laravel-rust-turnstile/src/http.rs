@@ -99,6 +99,18 @@ fn deadline(start: Instant, span: Duration) -> Instant {
     start.checked_add(span).unwrap_or(start)
 }
 
+/// A verdict counts only when it was read before the deadline. One that is back after it fails
+/// closed, so a verification ends within the total time at the verdict too, and not only at the
+/// last byte of the reply.
+fn verdict(response: SiteverifyResponse, deadline: Instant, now: Instant) -> SiteverifyResponse {
+    if now > deadline {
+        tracing::warn!("turnstile: a verdict was read after the total time; failing closed");
+        SiteverifyResponse::internal_error()
+    } else {
+        response
+    }
+}
+
 /// One attempt: send the form, read the reply. It ends within `budget`.
 async fn attempt(
     transport: &reqwest::Client,
@@ -192,7 +204,7 @@ pub(crate) async fn siteverify(
             .await
         };
         match result {
-            Ok(response) => return response,
+            Ok(response) => return verdict(response, deadline, Instant::now()),
             Err(error) => {
                 // The reason is a fixed word or number, and never a byte of the reply.
                 let reason = match &error {
@@ -289,6 +301,23 @@ mod tests {
             start + Duration::from_secs(30)
         );
         assert_eq!(deadline(start, Duration::MAX), start);
+    }
+
+    #[test]
+    fn a_verdict_read_after_the_total_time_is_not_a_pass() {
+        let start = Instant::now();
+        let deadline = start + Duration::from_secs(30);
+        let passed = SiteverifyResponse::success();
+
+        // Read in time, and on the deadline itself: the verdict counts.
+        assert_eq!(verdict(passed.clone(), deadline, start), passed);
+        assert_eq!(verdict(passed.clone(), deadline, deadline), passed);
+        // Read after it: the token fails, whatever the reply said.
+        let late = deadline + Duration::from_millis(1);
+        assert_eq!(
+            verdict(passed.clone(), deadline, late),
+            SiteverifyResponse::internal_error()
+        );
     }
 
     #[test]

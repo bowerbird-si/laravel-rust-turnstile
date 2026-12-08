@@ -970,6 +970,15 @@ async fn a_mapping_of_attributes_takes_its_names_as_written() {
         .await
         .is_err()
     );
+    // Both forms at once is an error whatever the positional mapping holds, an empty one too.
+    assert!(
+        render(
+            &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)],
+            r#"{{ turnstile_widget({}, attrs={"data-theme": "dark"}) }}"#
+        )
+        .await
+        .is_err()
+    );
 }
 
 #[tokio::test]

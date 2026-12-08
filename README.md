@@ -44,18 +44,19 @@ pub struct ContactForm {
 /// The page with the widget. Its template calls `turnstile_scripts()` in the head, to load
 /// Cloudflare's script, and `turnstile_widget(data_action="contact")` inside the form, to render the
 /// widget with the configured site key and the action the rule expects.
-async fn contact() -> laravel::view::View {
+pub async fn contact() -> laravel::view::View {
     laravel::view::view("contact", laravel::view::data! { title => "Contact" })
 }
 
 /// The submission. Validation runs the Turnstile rule before the handler is reached.
-async fn submit(Valid(form): Valid<ContactForm>) -> &'static str {
+pub async fn submit(Valid(form): Valid<ContactForm>) -> &'static str {
     // The token has been verified with Cloudflare by the time this runs.
     let _message = form.message;
     "Thanks, we have your message."
 }
 
-fn routes(route: &mut laravel::routing::Router) {
+/// The page and its submission, in the web group.
+pub fn routes(route: &mut laravel::routing::Router) {
     route.get("/contact", contact);
     route.post("/contact", submit);
 }
@@ -75,8 +76,8 @@ The same program is [`crates/laravel-rust-turnstile/examples/quickstart.rs`](cra
 CI builds it. It does not run on its own: it needs a Laravel for Rust application to serve the route, a
 `contact.html` template that calls `{{ turnstile_scripts() }}` and
 `{{ turnstile_widget(data_action="contact") }}`, and your Cloudflare keys in `TURNSTILE_SITE_KEY` and
-`TURNSTILE_SECRET_KEY`. A test runs the guide's template through this program. [Getting started](docs/getting-started.md)
-walks through each step.
+`TURNSTILE_SECRET_KEY`. A test, `tests/quickstart.rs`, includes this program and runs the guide's template
+through it against a local server. [Getting started](docs/getting-started.md) walks through each step.
 
 ## PHP parity
 
@@ -106,16 +107,18 @@ Each difference, one per diverged ability in [`parity.toml`](parity.toml), in th
    config. Here there is no such argument: the configured secret is sent.
 5. **Bad tokens.** PHP sends any string to Cloudflare, empty, with control characters or multibyte bytes
    included. Here such a token fails locally, and no request is made.
-6. **Reading the reply.** PHP reads a 200 reply loosely: a missing or non-boolean `success`, or a repeated
-   key, gives a failure with no codes. Here a reply counts only when it is an HTTP 200 JSON object of at
-   most 64 KiB, with one boolean `success`, no key repeated at any depth, and an array of string
+6. **Reading the reply.** PHP reads a 200 reply loosely: a repeated key takes its last value, `success: true`
+   beside error codes passes, and a `success` that is missing or not a boolean, or a body that is not
+   JSON, gives a failure with no codes. Here a reply counts only when it is an HTTP 200 JSON object of
+   at most 64 KiB, with one boolean `success`, no key repeated at any depth, and an array of string
    `error-codes`. Anything else is `internal-error`.
 7. **Redirects.** PHP follows up to five redirects, as a GET, and trusts the reply at the end. Here
    redirects are not followed.
-8. **Retries.** PHP's `Http::retry(3, 100)` makes three attempts on any non-200 reply, `400` included,
-   with the HTTP client's default timeouts. Here there are at most `TURNSTILE_ATTEMPTS` attempts, one
-   request each, within a connect, a per-attempt and a total deadline, only after a transport failure or
-   HTTP 408, 429 or 5xx, with one idempotency key.
+8. **Retries.** PHP's `Http::retry(3, 100)` makes three attempts on any reply that fails, `400` and `500`
+   included, and on a connection error, with the HTTP client's default timeouts. A 201 is not retried.
+   Here there are at most `TURNSTILE_ATTEMPTS` attempts, one request each, within a connect, a
+   per-attempt and a total deadline, only after a transport failure or HTTP 408, 429 or 5xx, with one
+   idempotency key.
 9. **The response's shape.** PHP's `SiteverifyResponse` has a public constructor and public `success` and
    `errorCodes` fields. Here a response is read from the wire, or made with `success()`, `failure()` or
    `unclaimed_pass()`, and read through `is_success()` and `error_codes()`.
@@ -154,8 +157,10 @@ Each difference, one per diverged ability in [`parity.toml`](parity.toml), in th
     escaped attribute; the pattern is enforced on JavaScript callback names instead.
 20. **Livewire.** With `wire:model`, PHP adds `wire:ignore`, generated callbacks and an inline Livewire
     `<script>`. Here there is no Livewire, and no script is added.
-21. **The provider.** PHP's provider merges a config file, publishes the views and the translations for
-    editing, and registers two Blade components. Here the settings come from the environment, the provider
+21. **The provider.** PHP's provider registers publishable views and translations, binds the client for
+    the length of a request, registers two Blade components, and Laravel finds it through Composer. It
+    merges no config file: the application's own `services.turnstile` holds the key and the secret. Here
+    the settings come from the environment, the application registers the provider itself, the provider
     registers the template functions, and nothing is published: the markup is code, and a `Messages`
     value replaces the texts.
 
@@ -190,7 +195,7 @@ covers the rule, the widget and testing.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-136 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
+137 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

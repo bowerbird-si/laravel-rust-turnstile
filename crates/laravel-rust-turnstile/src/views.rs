@@ -104,15 +104,15 @@ pub fn register(env: &mut Environment<'static>, site_key: Option<&SiteKey>) {
 /// taken as they are written. Then come the other keyword arguments, where `_` stands for `-`.
 fn attributes(attrs: Option<Value>, kwargs: &Kwargs) -> Result<Vec<(String, Value)>, Error> {
     let mut out = Vec::new();
-    if let Some(pairs) = mapping(attrs)? {
-        out.extend(pairs);
+    let positional = mapping(attrs)?;
+    let keyword = mapping(kwargs.get("attrs")?)?;
+    // Given in both ways is an error, whatever the positional mapping holds.
+    if positional.is_some() && keyword.is_some() {
+        return Err(invalid(
+            "`attrs` is given twice: as the argument and as `attrs={..}`",
+        ));
     }
-    if let Some(pairs) = mapping(kwargs.get("attrs")?)? {
-        if !out.is_empty() {
-            return Err(invalid(
-                "`attrs` is given twice: as the argument and as `attrs={..}`",
-            ));
-        }
+    if let Some(pairs) = positional.or(keyword) {
         out.extend(pairs);
     }
     for name in kwargs.args() {

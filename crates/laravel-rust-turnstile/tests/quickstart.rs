@@ -1,14 +1,21 @@
 //! The README's quick start, end to end: the page with the widget, and the form's POST.
 //!
-//! The program of `examples/quickstart.rs`, with the template read from the getting-started
-//! guide, and a local server where Cloudflare would be. The widget has to set the action the rule
-//! expects, so the two are checked against each other: a guide whose widget sets no action would
-//! fail every submission.
+//! The program of `examples/quickstart.rs`, included here as it is, with the template read from
+//! the getting-started guide, and a local server where Cloudflare would be. The widget has to set
+//! the action the rule expects, so the two are checked against each other: a guide whose widget
+//! sets no action would fail every submission.
+#![allow(
+    dead_code,
+    reason = "the example is included as a module, and its main is never called"
+)]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
     reason = "a guide that does not work panics with the page it shows"
 )]
+
+#[path = "../examples/quickstart.rs"]
+mod quickstart;
 
 mod support;
 
@@ -18,33 +25,6 @@ use laravel_rust_turnstile::Turnstile;
 use serde_json::json;
 use support::server::{Server, Step};
 use support::{TEST_SECRET, TEST_SITE_KEY};
-
-/// The form of the quick start, as `examples/quickstart.rs` has it.
-#[laravel::input]
-#[validate(anyone)]
-struct ContactForm {
-    #[serde(rename = "cf-turnstile-response")]
-    #[validate(Turnstile::new().expect_action("contact"))]
-    turnstile: String,
-    #[validate(required, max_length(2000))]
-    message: String,
-}
-
-async fn contact() -> laravel::view::View {
-    laravel::view::view("contact", laravel::view::data! { title => "Contact" })
-}
-
-async fn submit(Valid(form): Valid<ContactForm>) -> &'static str {
-    // The token has been verified with Cloudflare by the time this runs.
-    let _message = form.message;
-    "Thanks, we have your message."
-}
-
-fn routes(route: &mut laravel::routing::Router) {
-    route.get("/contact", contact);
-    route.post("/contact", submit);
-}
-
 /// The guide's template, read from `docs/getting-started.md`, so the test runs what the guide
 /// shows: its first block of HTML.
 fn guide_template() -> String {
@@ -69,7 +49,7 @@ fn quick_start(server: &Server) -> laravel::Application {
         ],
         "contact",
         &guide_template(),
-        Some(Box::new(routes)),
+        Some(Box::new(quickstart::routes)),
     )
 }
 
@@ -201,7 +181,7 @@ async fn captcha_submit(Valid(form): Valid<CaptchaForm>) -> &'static str {
 }
 
 fn every_route(route: &mut laravel::routing::Router) {
-    routes(route);
+    quickstart::routes(route);
     route.post("/captcha", captcha_submit);
 }
 

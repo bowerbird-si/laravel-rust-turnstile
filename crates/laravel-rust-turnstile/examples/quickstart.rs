@@ -24,18 +24,19 @@ pub struct ContactForm {
 /// The page with the widget. Its template calls `turnstile_scripts()` in the head, to load
 /// Cloudflare's script, and `turnstile_widget(data_action="contact")` inside the form, to render the
 /// widget with the configured site key and the action the rule expects.
-async fn contact() -> laravel::view::View {
+pub async fn contact() -> laravel::view::View {
     laravel::view::view("contact", laravel::view::data! { title => "Contact" })
 }
 
 /// The submission. Validation runs the Turnstile rule before the handler is reached.
-async fn submit(Valid(form): Valid<ContactForm>) -> &'static str {
+pub async fn submit(Valid(form): Valid<ContactForm>) -> &'static str {
     // The token has been verified with Cloudflare by the time this runs.
     let _message = form.message;
     "Thanks, we have your message."
 }
 
-fn routes(route: &mut laravel::routing::Router) {
+/// The page and its submission, in the web group.
+pub fn routes(route: &mut laravel::routing::Router) {
     route.get("/contact", contact);
     route.post("/contact", submit);
 }

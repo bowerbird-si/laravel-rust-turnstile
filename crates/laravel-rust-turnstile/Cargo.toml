@@ -26,7 +26,8 @@ laravel-rust = { version = "0.2", default-features = false }
 # needs a version requirement on its dependency.
 laravel-rust-turnstile-core = { version = "0.1.0", path = "../laravel-rust-turnstile-core" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Not below 1.0.157, the first version without RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+serde_json = "1.0.157"
 # The encoding of the form the request is sent as. It is already in the dependency tree: the
 # framework's HTTP client encodes forms with it.
 serde_urlencoded = "0.7"

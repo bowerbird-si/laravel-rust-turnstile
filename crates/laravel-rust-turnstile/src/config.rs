@@ -214,7 +214,10 @@ impl TurnstileConfig {
         }
         if self.hostnames.is_empty()
             && self.hostnames_setting.as_deref().is_some_and(|setting| {
-                setting.contains(',') && setting.trim_matches([',', ' ', '\t']).is_empty()
+                // The list reader trims each item and drops the empty ones, so a setting of
+                // separators and whitespace alone gives no hostname. The whitespace that
+                // counts here is the whitespace the reader trims.
+                setting.contains(',') && !setting.chars().any(|c| c != ',' && !c.is_whitespace())
             })
         {
             return Err(ConfigError::new(format!(
@@ -475,14 +478,17 @@ mod tests {
     fn a_hostname_setting_with_no_hostname_is_refused() {
         // An empty list accepts every hostname. It may come from an unset variable, not from a
         // setting someone meant to restrict.
-        for setting in [",", " , ", ",,"] {
-            let error = error(
-                &TurnstileConfig {
-                    hostnames_setting: Some(setting.to_owned()),
-                    ..config()
-                },
-                false,
-            );
+        // The reader trims every kind of whitespace, a line break and a non-breaking space
+        // included, so each of these gives an empty list.
+        assert!(laravel::config::__split(",\n", ",").is_empty());
+        assert!(laravel::config::__split(",\u{a0}", ",").is_empty());
+        for setting in [",", " , ", ",,", ",\n", "\r,\t", ",\u{a0}"] {
+            let config = TurnstileConfig {
+                hostnames_setting: Some(setting.to_owned()),
+                ..config()
+            };
+            assert!(config.hostnames.is_empty(), "{setting:?}");
+            let error = error(&config, false);
             assert!(error.contains(HOSTNAMES_VARIABLE), "{setting:?}: {error}");
         }
         // Unset, or blank: fine.
