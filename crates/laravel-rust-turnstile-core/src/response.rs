@@ -995,4 +995,28 @@ mod tests {
             "Failed([InvalidInputResponse, TimeoutOrDuplicate])"
         );
     }
+
+    #[test]
+    fn a_deeply_nested_body_is_refused_without_exhausting_the_stack() {
+        // The JSON parser stops at 128 levels of nesting, so that a hostile body cannot exhaust
+        // the stack. RUSTSEC-2026-0650 described a way around that limit in serde_json before
+        // 1.0.157, with a crafted `$serde_json::private::RawValue` key. These bodies are under
+        // the size cap, so the parser meets them, and each has to come back as an error.
+        let depth = 30_000;
+        let deep_array = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+        assert_eq!(ok(&deep_array), Err(Error::MalformedResponse));
+
+        let crafted_key = format!(r#"{{"success":true,"$serde_json::private::RawValue":{deep_array}}}"#);
+        assert_eq!(ok(&crafted_key), Err(Error::MalformedResponse));
+
+        // Each level of this one is 37 bytes, so fewer of them fit under the cap.
+        let objects = 1_700;
+        let nested_objects = format!(
+            "{}{}",
+            r#"{"$serde_json::private::RawValue":"#.repeat(objects),
+            "\"x\"}".repeat(objects)
+        );
+        assert!(nested_objects.len() < MAX_RESPONSE_BYTES);
+        assert_eq!(ok(&nested_objects), Err(Error::MalformedResponse));
+    }
 }

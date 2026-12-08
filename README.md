@@ -190,7 +190,7 @@ covers the rule, the widget and testing.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-135 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
+136 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

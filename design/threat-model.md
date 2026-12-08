@@ -25,6 +25,9 @@ ends in a failure with the `internal-error` code, never a pass:
   waiting for the rest;
 - a body that is not UTF-8, not one JSON object with nothing after it, or that has a repeated key at
   any depth, an escaped spelling of a repeated key included;
+- a body nested deeper than the JSON parser's limit of 128 levels: it comes back as an error, and
+  does not grow the stack with its depth. `a_deeply_nested_body_is_refused_without_exhausting_the_stack`
+  sends three such bodies under the size cap, the two shapes of RUSTSEC-2026-0650 among them;
 - `success` missing or not a boolean; `success: true` next to a non-empty `error-codes`;
 - `error-codes` that is not an array of strings; a known optional field of the wrong type.
 
