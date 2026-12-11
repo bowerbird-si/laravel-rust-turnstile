@@ -78,6 +78,43 @@ async fn a_json_endpoint_is_protected_like_a_form() {
 }
 
 #[tokio::test]
+async fn the_rule_sends_the_request_ip_only_when_specified() {
+    let reply = json!({ "success": true, "action": "upload", "hostname": "example.com" });
+    let server = Server::start(vec![Step::json(200, reply.clone()), Step::json(200, reply)]);
+    let mut vars = keys();
+    vars.push(("TURNSTILE_SEND_REMOTE_IP", "true"));
+    let application = support::routed(
+        Some(server.endpoint()),
+        &vars,
+        "unused",
+        "",
+        Some(Box::new(json_endpoint::routes)),
+        Group::Api,
+    );
+    application
+        .scope(async || {
+            for ip in [[192, 0, 2, 7], [0, 0, 0, 0]] {
+                application
+                    .post("/api/uploads")
+                    .with_ip(ip)
+                    .json(json!({ "cf-turnstile-response": "a-token", "name": "notes.txt" }))
+                    .await
+                    .assert_ok();
+            }
+        })
+        .await;
+
+    server.assert_sent_count(2);
+    let requests = server.sent();
+    assert!(
+        requests[0]
+            .form()
+            .contains(&("remoteip".into(), "192.0.2.7".into()))
+    );
+    assert!(!requests[1].form().iter().any(|(key, _)| key == "remoteip"));
+}
+
+#[tokio::test]
 async fn the_widget_can_write_its_token_into_a_field_of_the_application_s_own() {
     // The widget setting is Cloudflare's `response-field-name`.
     let html = support::render(

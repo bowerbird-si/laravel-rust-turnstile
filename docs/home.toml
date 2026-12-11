@@ -4,7 +4,7 @@
 
 tagline = "Cloudflare Turnstile for Laravel for Rust."
 lead = "A port of ryangjchandler/laravel-cloudflare-turnstile. It renders Cloudflare's widget, checks the token with Cloudflare on the server, and fails the form when the token does not pass. A reply that cannot be read fails the form too."
-install = "cargo add laravel-rust-turnstile"
+install = "cargo add laravel-rust-turnstile@0.2"
 
 [[feature]]
 title = "PHP is the oracle"

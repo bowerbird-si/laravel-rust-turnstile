@@ -1,6 +1,7 @@
 //! The validation rule. PHP: `Rules\Turnstile`.
 
 use laravel::validation::{Field, Rule, RuleError, ValidationRule};
+use laravel_http::validation::FieldInternals as _;
 
 use laravel_rust_turnstile_core::{Expectations, Messages, SiteverifyRequest};
 

@@ -347,8 +347,7 @@ mod tests {
             PRIVATE.repeat(13),
             "   ".to_owned(),
         ] {
-            let mut env = Env::default();
-            env.set(vec![(SECRET_VARIABLE.to_owned(), raw.clone())]);
+            let env = Env::from_iter([(SECRET_VARIABLE, raw.as_str())]);
             let setting = read_secret(&env).expect("the variable is set");
             assert!(matches!(setting, SecretKeySetting::Invalid), "{raw:?}");
             let config = TurnstileConfig {
@@ -364,15 +363,13 @@ mod tests {
             );
         }
         // An empty value counts as unset, as the framework reads any variable.
-        let mut env = Env::default();
-        env.set(vec![(SECRET_VARIABLE.to_owned(), String::new())]);
+        let env = Env::from_iter([(SECRET_VARIABLE, "")]);
         assert!(read_secret(&env).is_none());
     }
 
     #[test]
     fn a_set_secret_is_read() {
-        let mut env = Env::default();
-        env.set(vec![(SECRET_VARIABLE.to_owned(), "0x4AAAAAAA_s3cret".to_owned())]);
+        let env = Env::from_iter([(SECRET_VARIABLE, "0x4AAAAAAA_s3cret")]);
         let setting = read_secret(&env).expect("set");
         assert!(setting.is_set());
     }

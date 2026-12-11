@@ -24,10 +24,12 @@ minijinja = ["laravel-rust/minijinja"]
 # For the idempotency key of a retried request, from the call that can fail: the framework's UUID
 # panics when the operating system cannot provide random bytes. Already in the dependency tree.
 getrandom = "0.3"
-laravel-rust = { version = "0.2", default-features = false }
+laravel-rust = { version = "0.3", default-features = false }
+# The 0.3 facade no longer exposes the request accessor for third-party validation rules.
+laravel-http = { package = "laravel-rust-http", version = "0.3", default-features = false }
 # The version is the workspace version: the two crates release together, and a published crate
 # needs a version requirement on its dependency.
-laravel-rust-turnstile-core = { version = "0.1.0", path = "../laravel-rust-turnstile-core" }
+laravel-rust-turnstile-core = { version = "0.2.0", path = "../laravel-rust-turnstile-core" }
 serde = { version = "1", features = ["derive"] }
 # Not below 1.0.157, the first version without RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
 serde_json = "1.0.157"
@@ -42,7 +44,7 @@ tokio = { version = "1", features = ["time"] }
 tracing = "0.1"
 
 [dev-dependencies]
-laravel-rust = { version = "0.2", default-features = false, features = ["database-sqlite"] }
+laravel-rust = { version = "0.3", default-features = false, features = ["database-sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util"] }
 
 [lints]

@@ -20,7 +20,7 @@ It is tested against fixtures that the PHP package itself generates.
 
 ```toml
 [dependencies]
-laravel-rust-turnstile = "0.1"
+laravel-rust-turnstile = "0.2"
 ```
 
 ```rust
@@ -171,11 +171,11 @@ The crate is on crates.io. Add it next to the framework:
 
 ```toml
 [dependencies]
-laravel-rust = "0.2"
-laravel-rust-turnstile = "0.1"
+laravel-rust = "0.3"
+laravel-rust-turnstile = "0.2"
 ```
 
-It needs `laravel-rust` 0.2. Set the two keys from the Cloudflare dashboard:
+It needs `laravel-rust` 0.3. Set the two keys from the Cloudflare dashboard:
 
 ```sh
 TURNSTILE_SITE_KEY=...
@@ -191,12 +191,12 @@ covers the rule, the widget and testing.
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-turnstile` | `laravel-rust` 0.2 | 0.2.0 | 0.2.0 | 1.99 |
+| `laravel-rust-turnstile` | `laravel-rust` 0.3 | 0.3.0 | 0.3.0 | 1.99 |
 | `laravel-rust-turnstile-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-141 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
+142 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
