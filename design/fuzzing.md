@@ -27,6 +27,21 @@ for target in $(cargo +nightly fuzz list); do
 done
 ```
 
+## v0.2.1 smoke run
+
+On 2026-12-12, all six targets ran on the release code at `297ab88` on Linux x86_64 with
+rustc 1.102.0-nightly (5f4effd57), cargo-fuzz 0.13.2, AddressSanitizer, and
+`-max_len=8192 -max_total_time=5`.
+
+| Target | Executions | Edges | Result |
+| --- | ---: | ---: | --- |
+| `callback_name` | 91,250 | 244 | No crash |
+| `endpoint` | 173,376 | 2,100 | No crash |
+| `html` | 80,845 | 1,005 | No crash |
+| `parse_reply` | 666,600 | 968 | No crash |
+| `retry_after` | 900,029 | 159 | No crash |
+| `text_inputs` | 479,588 | 159 | No crash |
+
 ## v0.1.0 recorded runs
 
 Linux x86_64, rustc 1.102.0-nightly (5f4effd57 2026-11-13), cargo-fuzz 0.13.2, AddressSanitizer,
