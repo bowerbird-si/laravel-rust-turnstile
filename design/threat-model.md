@@ -176,8 +176,7 @@ do a thing once, such as spending a balance, keeps its own guard.
 - `tests/conformance.rs` and `tests/conformance_more.rs` replay the PHP fixtures through the
   provider, the rule, the fake and the templates: the client cases against a local server, the fake
   and template cases without one.
-- The fuzz targets are in `fuzz/`, one per parser of untrusted input in the core crate. The
-  transport's `Retry-After` reader is in the adapter and has unit tests only. [Fuzzing](fuzzing.md) has
-  the targets and the runs.
+- The fuzz targets in `fuzz/` cover the core crate's parsers of untrusted input, including the
+  transport's `Retry-After` reader. [Fuzzing](fuzzing.md) records the targets and runs.
 - An independent `review-port` audit and a security review are recorded on the release pull
   request.

@@ -7,3 +7,8 @@ on the docs site.
 - `threat-model.md`: required for security-sensitive packages before a release. What the package
   does about each threat, and the evidence for it.
 - `fuzzing.md`: the fuzz targets, one per parser of untrusted input, and the recorded runs.
+
+## Release checklist
+
+- Build and run every target in [Fuzzing](fuzzing.md) on the release candidate commit. Record the
+  results in that document before publishing.

@@ -501,18 +501,15 @@ async fn token_length_is_bounded() {
                 .await
                 .expect("2048 bytes is a valid length");
             fake.assert_verified_times(1);
-            let over = "a".repeat(2049);
-            let errors = Rules::new()
-                .field(FIELD, [Turnstile::new()])
-                .validate(&json!({ FIELD: over }).as_object().cloned().unwrap())
-                .await
-                .expect_err("too long");
-            let ValidationError::Invalid(errors) = errors else {
-                panic!("a failed check, not invalid input");
-            };
+            for size in [2049, 1024 * 1024] {
+                assert_eq!(
+                    messages_plain(&json!({ FIELD: "a".repeat(size) })).await,
+                    vec!["The response parameter is invalid or has expired."]
+                );
+            }
             assert_eq!(
-                field_messages(&errors),
-                vec!["The response parameter is invalid or has expired."]
+                messages_plain(&json!({ FIELD: " ".repeat(2049) })).await,
+                vec!["The response parameter was not passed."]
             );
             fake.assert_verified_times(1);
         })
@@ -921,6 +918,36 @@ async fn a_nonce_reaches_the_script_tag() {
         .await
         .expect("script tag");
     assert!(html.contains(" nonce=\"abc123\""), "{html}");
+}
+
+#[tokio::test]
+async fn the_request_nonce_reaches_the_script_tag_automatically() {
+    async fn page() -> laravel::view::View {
+        laravel::view::use_csp_nonce("from-request");
+        laravel::view::view("probe", ())
+    }
+
+    let application = support::application(
+        None,
+        &[],
+        "probe",
+        "{{ turnstile_scripts() }}",
+        Some(Box::new(|router| {
+            router.get("/nonce", page);
+            router.get("/without-nonce", || async { laravel::view::view("probe", ()) });
+        })),
+    );
+    use laravel::testing::MakesHttpRequests as _;
+    application
+        .get("/nonce")
+        .await
+        .assert_ok()
+        .assert_see_html(r#" nonce="from-request""#);
+    application
+        .get("/without-nonce")
+        .await
+        .assert_ok()
+        .assert_dont_see("nonce=");
 }
 
 #[tokio::test]

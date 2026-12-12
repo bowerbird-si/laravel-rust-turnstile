@@ -24,8 +24,32 @@ laravel-rust-turnstile = "0.2"
 ```
 
 ```rust
+use std::process::ExitCode;
+
+use laravel::config::{Config, Env};
 use laravel::prelude::*;
-use laravel_rust_turnstile::{Turnstile, TurnstileServiceProvider};
+use laravel_rust_turnstile::{SecretKey, SiteKey, Turnstile, TurnstileConfig, TurnstileServiceProvider};
+
+struct DummyKeys;
+
+fn contact_rule() -> Turnstile {
+    let rule = Turnstile::new();
+    if laravel::config().get::<DummyKeys>().is_some() {
+        rule
+    } else {
+        rule.expect_action("contact")
+    }
+}
+
+/// Cloudflare's dummy response omits the action. Keep the action check for real keys.
+pub fn configure_demo(config: &mut Config, _: &Env) {
+    let turnstile = config.section::<TurnstileConfig>();
+    if turnstile.site_key.as_ref().is_some_and(SiteKey::is_test_key)
+        && turnstile.secret_key.key().is_some_and(SecretKey::is_test_key)
+    {
+        config.set(DummyKeys);
+    }
+}
 
 /// The form a visitor submits. The widget writes its token into `cf-turnstile-response`.
 #[laravel::input]
@@ -33,8 +57,8 @@ use laravel_rust_turnstile::{Turnstile, TurnstileServiceProvider};
 pub struct ContactForm {
     #[serde(rename = "cf-turnstile-response")]
     /// The rule is implicit: a missing, blank or non-string token fails it. `expect_action` checks
-    /// that the token was minted for this form.
-    #[validate(Turnstile::new().expect_action("contact"))]
+    /// that a live token was minted for this form.
+    #[validate(contact_rule())]
     pub turnstile: String,
     /// What the visitor wrote.
     #[validate(required, max_length(2000))]
@@ -61,23 +85,26 @@ pub fn routes(route: &mut laravel::routing::Router) {
     route.post("/contact", submit);
 }
 
-fn main() {
-    let _builder = laravel::Application::configure()
+fn main() -> ExitCode {
+    laravel::Application::configure()
+        .with_env(
+            "APP_BASE_PATH",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/examples/quickstart"),
+        )
         .with_providers(|providers| {
             providers.add(TurnstileServiceProvider::new());
         })
+        .with_config(configure_demo)
         .with_routing(|routing, _| {
             routing.web(routes);
-        });
+        })
+        .run()
 }
 ```
 
-The same program is [`crates/laravel-rust-turnstile/examples/quickstart.rs`](crates/laravel-rust-turnstile/examples/quickstart.rs).
-CI builds it. It does not run on its own: it needs a Laravel for Rust application to serve the route, a
-`contact.html` template that calls `{{ turnstile_scripts() }}` and
-`{{ turnstile_widget(data_action="contact") }}`, and your Cloudflare keys in `TURNSTILE_SITE_KEY` and
-`TURNSTILE_SECRET_KEY`. A test, `tests/quickstart.rs`, includes this program and runs the guide's template
-through it against a local server. [Getting started](docs/getting-started.md) walks through each step.
+Run the [quickstart example](crates/laravel-rust-turnstile/examples/quickstart.rs) with Cloudflare's
+test keys and open its contact form. [Getting started](docs/getting-started.md#run-the-example)
+has the command and template.
 
 ## PHP parity
 
@@ -196,7 +223,7 @@ covers the rule, the widget and testing.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-142 tests · 146 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
+146 tests · 146 PHP fixtures · 6 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

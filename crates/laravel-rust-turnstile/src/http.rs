@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use laravel::http::client::reqwest;
 use laravel_rust_turnstile_core::{
-    MAX_RESPONSE_BYTES, SiteverifyRequest, SiteverifyResponse, is_loopback_endpoint,
+    MAX_RESPONSE_BYTES, SiteverifyRequest, SiteverifyResponse, is_loopback_endpoint, retry_after_seconds,
 };
 
 use crate::TurnstileConfig;
@@ -259,13 +259,6 @@ pub(crate) async fn siteverify(
     }
     tracing::warn!(?last, "turnstile: no verdict could be read; failing closed");
     SiteverifyResponse::internal_error()
-}
-
-/// How long a `Retry-After` header asks to wait. Cloudflare sends seconds.
-pub(crate) fn retry_after_seconds(value: Option<&str>) -> Option<Duration> {
-    value
-        .and_then(|seconds| seconds.trim().parse::<u64>().ok())
-        .map(Duration::from_secs)
 }
 
 #[cfg(test)]

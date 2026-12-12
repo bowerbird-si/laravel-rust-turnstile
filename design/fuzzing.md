@@ -1,6 +1,6 @@
 # Fuzzing
 
-The five `cargo-fuzz` targets are in `fuzz/`, outside the package workspace and the crate archive.
+The six `cargo-fuzz` targets are in `fuzz/`, outside the package workspace and the crate archive.
 There is one for every parser of untrusted input, and each has a seed corpus committed in
 `fuzz/corpus/<target>/`.
 
@@ -11,21 +11,23 @@ There is one for every parser of untrusted input, and each has a seed corpus com
 | `html` | A builder, then attribute lines (`name=value`, or `name` alone for one with no value) | `html::Scripts` and `html::Widget`. The markup is one tag; every attribute is on the element's list; no name appears twice; an attribute the builder accepted is on the tag with exactly the value given; a raw value holds no quote and no angle bracket; a callback name is an identifier, and a callback attribute never has no value; the script's address ends in `?onload=<name>` when a load callback was taken, and the tag carries no `onload` attribute. |
 | `callback_name` | Text | `Scripts::onload` and the widget's callback attributes accept exactly `^[A-Za-z_][A-Za-z0-9_]*$`. |
 | `endpoint` | Text | `is_allowed_endpoint`: an accepted endpoint is a URL with the scheme `https`, or `http` with a loopback host. |
+| `retry_after` | Text | `retry_after_seconds`: independently parse seconds with checked decimal arithmetic, testing whitespace, invalid text, and overflow. |
 
-Run each from the repository root, with AddressSanitizer. libFuzzer adds each input it finds to the
-first directory it is given, so run from a copy of the seeds: the committed ones stay as they are.
+On every release candidate commit, run all targets from the repository root with
+AddressSanitizer and record the commit, toolchain, execution counts, and results below.
+libFuzzer adds new inputs to its first corpus directory, so run from a copy of the seeds.
 
 ```sh
 WORK=$(mktemp -d)
 cp -r fuzz/corpus "$WORK/corpus"
-cargo +nightly fuzz run parse_reply -- "$WORK/corpus/parse_reply" -max_total_time=300 -print_final_stats=1
-cargo +nightly fuzz run text_inputs -- "$WORK/corpus/text_inputs" -max_total_time=300 -print_final_stats=1
-cargo +nightly fuzz run html -- "$WORK/corpus/html" -max_total_time=300 -print_final_stats=1
-cargo +nightly fuzz run callback_name -- "$WORK/corpus/callback_name" -max_total_time=300 -print_final_stats=1
-cargo +nightly fuzz run endpoint -- "$WORK/corpus/endpoint" -max_total_time=300 -print_final_stats=1
+nice -n 10 cargo +nightly fuzz build
+for target in $(cargo +nightly fuzz list); do
+    nice -n 10 cargo +nightly fuzz run "$target" -- "$WORK/corpus/$target" \
+        -max_total_time=300 -print_final_stats=1
+done
 ```
 
-## Recorded runs
+## v0.1.0 recorded runs
 
 Linux x86_64, rustc 1.102.0-nightly (5f4effd57 2026-11-13), cargo-fuzz 0.13.2, AddressSanitizer,
 `-max_total_time=300`.

@@ -1,11 +1,31 @@
-//! Quick start: the README shows this program, and CI builds it.
-//!
-//! It needs an application to run in, so it compiles here and does not send anything. To try it,
-//! set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` and serve the route in a Laravel for Rust
-//! application.
+//! A runnable contact form. See the getting-started guide for the local test-key command.
 
+use std::process::ExitCode;
+
+use laravel::config::{Config, Env};
 use laravel::prelude::*;
-use laravel_rust_turnstile::{Turnstile, TurnstileServiceProvider};
+use laravel_rust_turnstile::{SecretKey, SiteKey, Turnstile, TurnstileConfig, TurnstileServiceProvider};
+
+struct DummyKeys;
+
+fn contact_rule() -> Turnstile {
+    let rule = Turnstile::new();
+    if laravel::config().get::<DummyKeys>().is_some() {
+        rule
+    } else {
+        rule.expect_action("contact")
+    }
+}
+
+/// Cloudflare's dummy response omits the action. Keep the action check for real keys.
+pub fn configure_demo(config: &mut Config, _: &Env) {
+    let turnstile = config.section::<TurnstileConfig>();
+    if turnstile.site_key.as_ref().is_some_and(SiteKey::is_test_key)
+        && turnstile.secret_key.key().is_some_and(SecretKey::is_test_key)
+    {
+        config.set(DummyKeys);
+    }
+}
 
 /// The form a visitor submits. The widget writes its token into `cf-turnstile-response`.
 #[laravel::input]
@@ -13,8 +33,8 @@ use laravel_rust_turnstile::{Turnstile, TurnstileServiceProvider};
 pub struct ContactForm {
     #[serde(rename = "cf-turnstile-response")]
     /// The rule is implicit: a missing, blank or non-string token fails it. `expect_action` checks
-    /// that the token was minted for this form.
-    #[validate(Turnstile::new().expect_action("contact"))]
+    /// that a live token was minted for this form.
+    #[validate(contact_rule())]
     pub turnstile: String,
     /// What the visitor wrote.
     #[validate(required, max_length(2000))]
@@ -41,12 +61,18 @@ pub fn routes(route: &mut laravel::routing::Router) {
     route.post("/contact", submit);
 }
 
-fn main() {
-    let _builder = laravel::Application::configure()
+fn main() -> ExitCode {
+    laravel::Application::configure()
+        .with_env(
+            "APP_BASE_PATH",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/examples/quickstart"),
+        )
         .with_providers(|providers| {
             providers.add(TurnstileServiceProvider::new());
         })
+        .with_config(configure_demo)
         .with_routing(|routing, _| {
             routing.web(routes);
-        });
+        })
+        .run()
 }

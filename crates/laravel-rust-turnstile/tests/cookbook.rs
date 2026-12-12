@@ -115,6 +115,46 @@ async fn the_rule_sends_the_request_ip_only_when_specified() {
 }
 
 #[tokio::test]
+async fn the_rule_uses_the_forwarded_client_only_with_a_trusted_proxy_and_opt_in() {
+    let reply = || Step::json(200, json!({ "success": true, "action": "upload" }));
+    let server = Server::start(vec![reply(), reply(), reply()]);
+
+    for (send_ip, peer, expected) in [
+        (true, [10, 0, 0, 1], Some("203.0.113.7")),
+        (false, [10, 0, 0, 1], None),
+        (true, [192, 0, 2, 1], Some("192.0.2.1")),
+    ] {
+        let mut vars = keys();
+        if send_ip {
+            vars.push(("TURNSTILE_SEND_REMOTE_IP", "true"));
+        }
+        let application = support::application_configured(
+            Some(server.endpoint()),
+            &vars,
+            "unused",
+            "",
+            Some(Box::new(json_endpoint::routes)),
+            Group::Api,
+            |builder| {
+                builder.with_middleware(|middleware, _| {
+                    middleware.trust_proxies(["10.0.0.0/8"]);
+                })
+            },
+        );
+        let count = server.sent().len();
+        application
+            .post("/api/uploads")
+            .with_ip(peer)
+            .header("x-forwarded-for", "203.0.113.7")
+            .json(json!({ "cf-turnstile-response": "a-token", "name": "notes.txt" }))
+            .await
+            .assert_ok();
+        server.assert_sent_count(count + 1);
+        assert_eq!(server.sent()[count].field("remoteip").as_deref(), expected);
+    }
+}
+
+#[tokio::test]
 async fn the_widget_can_write_its_token_into_a_field_of_the_application_s_own() {
     // The widget setting is Cloudflare's `response-field-name`.
     let html = support::render(

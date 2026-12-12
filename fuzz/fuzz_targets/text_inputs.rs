@@ -28,7 +28,7 @@ fn uuid(text: &str) -> bool {
 const KEY_BYTES: usize = 256;
 
 fuzz_target!(|input: &str| {
-    let token = SiteverifyRequest::new(input);
+    let token = SiteverifyRequest::from_token(input);
     assert_eq!(
         token.is_ok(),
         acceptable(input, MAX_TOKEN_BYTES),

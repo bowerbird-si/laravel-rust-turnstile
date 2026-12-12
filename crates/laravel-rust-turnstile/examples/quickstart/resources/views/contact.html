@@ -1,0 +1,11 @@
+<head>
+    {{ turnstile_scripts() }}
+</head>
+<body>
+    <form method="post" action="/contact">
+        {{ csrf_field() }}
+        <textarea name="message"></textarea>
+        {{ turnstile_widget(data_action="contact") }}
+        <button>Send</button>
+    </form>
+</body>

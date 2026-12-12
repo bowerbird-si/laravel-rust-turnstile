@@ -36,20 +36,40 @@ impl SiteverifyRequest {
     /// A token is 1 to [`MAX_TOKEN_BYTES`] bytes of printable ASCII. Anything else cannot be a
     /// Turnstile token, so it is rejected here instead of being sent: no request is made for it.
     ///
+    /// For borrowed text, [`Self::from_token`] validates before allocating.
+    ///
     /// # Errors
     ///
     /// [`Error::MissingToken`] when `token` is empty, and [`Error::InvalidToken`] when it is too
     /// long or not printable ASCII.
     pub fn new(token: impl Into<String>) -> Result<Self, Error> {
         let token = token.into();
-        if token.is_empty() {
-            return Err(Error::MissingToken);
-        }
-        if token.len() > MAX_TOKEN_BYTES || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
-            return Err(Error::InvalidToken);
-        }
+        validate_token(&token)?;
         Ok(Self {
             token,
+            remote_ip: None,
+            idempotency_key: None,
+        })
+    }
+
+    /// Build a request from borrowed text, copying the token only after validation.
+    ///
+    /// PHP: the `response` parameter to `Client::siteverify()`.
+    ///
+    /// ```
+    /// use laravel_rust_turnstile_core::SiteverifyRequest;
+    ///
+    /// let request = SiteverifyRequest::from_token("a-token").unwrap();
+    /// assert_eq!(request.token(), "a-token");
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The same errors as [`Self::new`].
+    pub fn from_token(token: &str) -> Result<Self, Error> {
+        validate_token(token)?;
+        Ok(Self {
+            token: token.to_owned(),
             remote_ip: None,
             idempotency_key: None,
         })
@@ -101,6 +121,16 @@ impl SiteverifyRequest {
             secret,
         }
     }
+}
+
+fn validate_token(token: &str) -> Result<(), Error> {
+    if token.is_empty() {
+        return Err(Error::MissingToken);
+    }
+    if token.len() > MAX_TOKEN_BYTES || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(Error::InvalidToken);
+    }
+    Ok(())
 }
 
 /// Whether `text` is a UUID in its hyphenated form: 8, 4, 4, 4 and 12 hexadecimal digits, in
@@ -192,6 +222,18 @@ mod tests {
             Err(Error::InvalidToken),
             "case validation_input_overlong_2049"
         );
+    }
+
+    #[test]
+    fn borrowed_tokens_have_the_same_validation_and_contents_as_owned_tokens() {
+        let max = "a".repeat(MAX_TOKEN_BYTES);
+        let oversized = "a".repeat(MAX_TOKEN_BYTES * 512);
+
+        assert_eq!(SiteverifyRequest::from_token(&max).unwrap().token(), max);
+        assert_eq!(SiteverifyRequest::from_token(""), Err(Error::MissingToken));
+        for token in [oversized.as_str(), "a b", "a\t", "tökén"] {
+            assert_eq!(SiteverifyRequest::from_token(token), Err(Error::InvalidToken));
+        }
     }
 
     #[test]

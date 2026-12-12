@@ -196,6 +196,15 @@ pub enum Error {
     CallbackNeedsName(String),
 }
 
+/// Reads the number of seconds in a Siteverify `Retry-After` header.
+#[doc(hidden)]
+#[must_use]
+pub fn retry_after_seconds(value: Option<&str>) -> Option<std::time::Duration> {
+    value
+        .and_then(|seconds| seconds.trim().parse::<u64>().ok())
+        .map(std::time::Duration::from_secs)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

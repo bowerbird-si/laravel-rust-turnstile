@@ -88,7 +88,29 @@ A handler that takes `Valid<ContactForm>` runs only after Cloudflare has passed 
 `expect_action("contact")` also requires the token to have been made for a widget with
 `data-action="contact"`; leave it out if your widget sets no action. The code of this guide, as one
 program, is the README's [quick start](https://github.com/bowerbird-si/laravel-rust-turnstile#quick-start):
-an example that CI compiles and a test runs inside an application. It does not run on its own.
+an example that CI builds and tests against a local Siteverify server.
+
+## Run the example
+
+From a checkout of this repository, start the example with Cloudflare's public always-pass test
+keys. Generate a local application key for the form's session cookie.
+
+```sh
+APP_ENV=local \
+APP_KEY="base64:$(openssl rand -base64 32)" \
+SERVER_HOST=127.0.0.1 SERVER_PORT=8080 \
+TURNSTILE_SITE_KEY=1x00000000000000000000AA \
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA \
+cargo run -p laravel-rust-turnstile --example quickstart
+```
+
+Open `http://127.0.0.1:8080/contact`. Wait for the widget to pass, type a message and select
+**Send**. The page replies “Thanks, we have your message.”
+
+Cloudflare omits `action` from successful dummy verification responses. The example skips the
+action check when both configured keys are test keys and checks for `contact` with real keys.
+[Cloudflare's testing guide](https://developers.cloudflare.com/turnstile/troubleshooting/testing/)
+lists the dummy responses.
 
 ## What happens with a bad token
 

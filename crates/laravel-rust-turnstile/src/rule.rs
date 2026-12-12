@@ -114,16 +114,13 @@ impl ValidationRule for Turnstile {
         let Some(token) = raw.as_str() else {
             return Err(field.reject(messages.invalid_input_response.as_ref()));
         };
-        let token = token.to_owned();
 
-        // The address comes from the framework's request, which has already applied the trusted
-        // proxies. Without a request, or when it is unspecified, none is sent.
         // A token of only whitespace is no token, as the framework's `blank` reads it.
         if token.trim().is_empty() {
             return Err(field.reject(messages.missing_input_response.as_ref()));
         }
         // A token that is not printable ASCII or is over 2048 bytes fails here, and nothing is sent.
-        let mut request = SiteverifyRequest::new(token)
+        let mut request = SiteverifyRequest::from_token(token)
             .map_err(|_| field.reject(messages.invalid_input_response.as_ref()))?;
         // The address comes from the framework's request, which has applied the trusted proxies.
         // When the server does not know the peer it is the unspecified address, and none is sent.

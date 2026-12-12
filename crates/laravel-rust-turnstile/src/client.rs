@@ -89,7 +89,7 @@ impl TurnstileClient {
     ///
     /// It needs no application, only an async runtime: a command or a queue job can call it.
     pub async fn siteverify(&self, token: &str) -> SiteverifyResponse {
-        match SiteverifyRequest::new(token) {
+        match SiteverifyRequest::from_token(token) {
             Ok(request) => self.siteverify_with(request).await,
             Err(Error::MissingToken) => SiteverifyResponse::failure([ErrorCode::MissingInputResponse]),
             Err(_) => SiteverifyResponse::failure([ErrorCode::InvalidInputResponse]),

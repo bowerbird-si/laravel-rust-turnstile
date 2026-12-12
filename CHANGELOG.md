@@ -6,6 +6,19 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
+### Fixed
+
+- Validate borrowed tokens before copying them into the Siteverify request. The rule keeps its
+  existing messages for blank and invalid input.
+
+### Added
+
+- Run the quickstart as a local application using Cloudflare's test keys.
+- Fuzz the transport's `Retry-After` parser and cover request CSP nonces and trusted proxies in
+  integration tests.
+
 ## [0.2.0] - 2026-12-11
 
 Requires `laravel-rust` 0.3 (was 0.2).

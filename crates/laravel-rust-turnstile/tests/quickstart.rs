@@ -36,7 +36,12 @@ fn guide_template() -> String {
     let fenced = "```html\n";
     let start = guide.find(fenced).expect("a block of HTML") + fenced.len();
     let end = start + guide[start..].find("```").expect("the end of the block");
-    guide[start..end].to_owned()
+    let template = &guide[start..end];
+    assert_eq!(
+        template,
+        include_str!("../examples/quickstart/resources/views/contact.html")
+    );
+    template.to_owned()
 }
 
 /// The application of the quick start, its verification sent to `server`.
@@ -143,6 +148,39 @@ async fn a_token_made_for_another_action_fails_the_quick_start_form() {
                 }))
                 .await
                 .assert_redirect_back_with_errors(&["cf-turnstile-response"]);
+        })
+        .await;
+    server.assert_sent_count(1);
+}
+
+#[tokio::test]
+async fn the_runnable_example_accepts_cloudflares_dummy_reply_without_an_action() {
+    let server = Server::start(vec![Step::json(
+        200,
+        json!({ "success": true, "hostname": "example.com" }),
+    )]);
+    let application = support::application_configured(
+        Some(server.endpoint()),
+        &[
+            ("TURNSTILE_SITE_KEY", TEST_SITE_KEY),
+            ("TURNSTILE_SECRET_KEY", TEST_SECRET),
+        ],
+        "contact",
+        &guide_template(),
+        Some(Box::new(quickstart::routes)),
+        support::Group::Web,
+        |builder| builder.with_config(quickstart::configure_demo),
+    );
+    application
+        .scope(async || {
+            post_from_page(
+                &application,
+                "/contact",
+                json!({ "cf-turnstile-response": laravel_rust_turnstile::DUMMY_TOKEN, "message": "Hello" }),
+            )
+            .await
+            .assert_ok()
+            .assert_see("Thanks, we have your message.");
         })
         .await;
     server.assert_sent_count(1);

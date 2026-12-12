@@ -47,3 +47,10 @@ path = "fuzz_targets/endpoint.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "retry_after"
+path = "fuzz_targets/retry_after.rs"
+test = false
+doc = false
+bench = false
