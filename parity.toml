@@ -94,7 +94,7 @@ tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::the_request_is_the_form_php_sends",
   "conformance/fixtures/siteverify.json#siteverify_constructor_secret_bug",
 ]
-reason = "Client::__construct(string $secret) stores $secret but never reads it. The port has no constructor argument: it sends the configured secret."
+reason = "The client has no constructor secret argument; it always sends the configured secret from `TurnstileConfig`."
 
 [[ability]]
 id = "client.siteverify.request-format"
@@ -308,7 +308,7 @@ tests = [
   "conformance/fixtures/fake.json#fake_expired_then_fail",
   "crates/laravel-rust-turnstile-core/src/response.rs::check_fails_closed_without_codes",
 ]
-reason = "FakeClient::expired() sets a flag that pass() and fail() do not clear. The port's fake has one state."
+reason = "The port's fake holds a single active outcome state, so calling `pass()`, `fail()`, or `expired()` replaces the previous state cleanly."
 
 [[ability]]
 id = "testing.fake.dummy"
@@ -463,7 +463,7 @@ id = "view.scripts.attributes"
 upstream = "<x-turnstile.scripts> passthrough attributes and CSP nonce"
 status = "diverged"
 core = false
-reason = "The port allows a fixed set of script attributes, reserves `src`, `async`, `defer`, `nonce`, and `onload`, validates CSP nonce syntax and callback names, escapes all values, renders from typed builders, and passes load callbacks via Cloudflare's `onload` query parameter."
+reason = "The port allows a fixed set of script attributes, reserves `src`, `async`, `defer`, `nonce`, and `onload`, validates callback names (and CSP nonce syntax in Oxblade), escapes all values, renders from typed builders, and passes load callbacks via Cloudflare's `onload` query parameter."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::attributes_the_builders_refuse_are_template_errors",
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_nonce_reaches_the_script_tag",

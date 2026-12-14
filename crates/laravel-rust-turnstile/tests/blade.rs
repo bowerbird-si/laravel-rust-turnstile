@@ -133,6 +133,35 @@ fn attribute_values_are_escaped_even_when_marked_as_html() -> Result<()> {
             "{template}"
         );
     }
+
+    // With double_encode(false), interpolated {{ ... }} preserves existing entities just like
+    // standard Oxblade components, while bound attributes and helpers preserve literal text.
+    let no_double_encode = blade::register(
+        Environment::builder(MemoryLoader::new())
+            .options(oxblade::engine::Options::new().with_double_encode(false)),
+        SiteKey::new(SITE_KEY).ok().as_ref(),
+    )?
+    .build();
+    let entity_str = ValueMap::from([("payload".into(), Value::string("a &amp; b"))]);
+    assert_eq!(
+        no_double_encode.render_str(
+            r#"<x-turnstile data-cdata="{{ payload }}" />"#,
+            entity_str.clone()
+        )?,
+        format!(r#"<div data-sitekey="{SITE_KEY}" class="cf-turnstile" data-cdata="a &amp; b"></div>"#),
+    );
+    for template in [
+        r#"<x-turnstile :data-cdata="payload" />"#,
+        "{{ turnstile_widget({'data-cdata': payload}) }}",
+    ] {
+        assert_eq!(
+            no_double_encode.render_str(template, entity_str.clone())?,
+            format!(
+                r#"<div data-sitekey="{SITE_KEY}" class="cf-turnstile" data-cdata="a &amp;amp; b"></div>"#
+            ),
+            "{template}"
+        );
+    }
     Ok(())
 }
 

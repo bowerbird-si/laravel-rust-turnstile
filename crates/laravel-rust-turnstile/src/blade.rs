@@ -19,7 +19,9 @@ use crate::{SiteKey, html};
 ///
 /// The markup helpers and directive accept one optional attribute map with literal HTML
 /// attribute names. The site key helper returns text, or null when no key is configured.
-/// The script tag uses the current request's CSP nonce unless an explicit `nonce` is supplied.
+/// The script tag validates CSP Level 3 nonce syntax and uses the current request's CSP nonce
+/// unless an explicit `nonce` is supplied. Component attributes follow Oxblade's escaping rules
+/// (including `double_encode(false)` on interpolated `{{ ... }}` expressions).
 ///
 /// # Errors
 ///
