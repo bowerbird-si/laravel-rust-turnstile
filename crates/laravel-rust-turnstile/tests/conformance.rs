@@ -14,8 +14,10 @@ use serde_json::{Value, json};
 
 mod support;
 
+#[cfg(feature = "minijinja")]
+use support::render;
 use support::server::{Server, Step, fail, pass};
-use support::{TEST_SECRET, TEST_SITE_KEY, case, group, render};
+use support::{TEST_SECRET, TEST_SITE_KEY, case, group};
 
 const FIELD: &str = "cf-turnstile-response";
 
@@ -870,6 +872,7 @@ async fn the_messages_are_the_php_package_s() {
 
 // ------------------------------------------------------------------ views.*
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn the_script_tag_matches_php() {
     // view_scripts_default
@@ -882,6 +885,7 @@ async fn the_script_tag_matches_php() {
     );
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn a_load_callback_goes_into_the_script_s_address() {
     // Not a fixture case. PHP prints an `onload` attribute as it is given, which a Content
@@ -911,6 +915,7 @@ async fn a_load_callback_goes_into_the_script_s_address() {
     }
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn a_nonce_reaches_the_script_tag() {
     // view_scripts_nonce: PHP passes a nonce attribute through.
@@ -920,6 +925,7 @@ async fn a_nonce_reaches_the_script_tag() {
     assert!(html.contains(" nonce=\"abc123\""), "{html}");
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn the_request_nonce_reaches_the_script_tag_automatically() {
     async fn page() -> laravel::view::View {
@@ -950,6 +956,7 @@ async fn the_request_nonce_reaches_the_script_tag_automatically() {
         .assert_dont_see("nonce=");
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn a_mapping_of_attributes_takes_its_names_as_written() {
     // Not a fixture case. A keyword argument cannot contain `-`, so `attrs={..}` is how a
@@ -1025,6 +1032,7 @@ async fn a_mapping_of_attributes_takes_its_names_as_written() {
     assert!(html.ends_with(r#"class="cf-turnstile"></div>"#), "{html}");
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn a_number_is_a_value_not_a_flag() {
     // Not a fixture case. In a template `0` compares equal to `false` and `1` to `true`. A number
@@ -1051,6 +1059,7 @@ async fn a_number_is_a_value_not_a_flag() {
     assert!(html.ends_with(r#" tabindex></div>"#), "{html}");
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn an_attribute_given_twice_is_an_error() {
     // Not a fixture case. The two spellings of one name are one attribute. A keyword repeated
@@ -1070,6 +1079,7 @@ async fn an_attribute_given_twice_is_an_error() {
     }
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn true_gives_an_attribute_with_no_value_and_false_leaves_it_out() {
     // Not a fixture case. One rule for both tags, as Laravel's own attribute bag has it.
@@ -1124,6 +1134,7 @@ async fn true_gives_an_attribute_with_no_value_and_false_leaves_it_out() {
     }
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn the_widget_matches_php_for_the_documented_options() {
     // view_widget_default, view_widget_custom_class, view_widget_action, view_widget_cdata,
@@ -1154,6 +1165,7 @@ async fn the_widget_matches_php_for_the_documented_options() {
     );
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn a_widget_without_a_site_key_is_an_error() {
     // view_widget_missing_site_key: PHP renders an empty data-sitekey. The port refuses.
@@ -1163,6 +1175,7 @@ async fn a_widget_without_a_site_key_is_an_error() {
     assert!(error.contains("TURNSTILE_SITE_KEY"), "{error}");
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn attributes_the_builders_refuse_are_template_errors() {
     // view_scripts_duplicate_src, view_scripts_event_handler, view_widget_event_handler,
@@ -1180,6 +1193,7 @@ async fn attributes_the_builders_refuse_are_template_errors() {
     }
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn values_are_escaped() {
     // view_scripts_escaping, view_widget_escaping, view_widget_site_key_escaping
@@ -1201,6 +1215,7 @@ async fn values_are_escaped() {
     assert!(html.contains("data-action=\"a&quot;b&lt;c&gt;&amp;d\""), "{html}");
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn an_id_is_rendered_and_callbacks_are_checked() {
     // view_widget_custom_id: PHP drops the id. The port renders it as an ordinary attribute.
@@ -1225,6 +1240,7 @@ async fn an_id_is_rendered_and_callbacks_are_checked() {
     }
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn there_is_no_livewire_script() {
     // view_widget_wire_model, view_widget_wire_model_custom_id, view_widget_wire_model_nonce,
@@ -1241,6 +1257,7 @@ async fn there_is_no_livewire_script() {
     );
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn the_fixture_elements_match_what_the_templates_render() {
     // The tokenizer the fixtures use, checked against the fixture's own `elements`, then the same
@@ -1277,6 +1294,7 @@ async fn the_fixture_elements_match_what_the_templates_render() {
 
 /// The tokenizer the fixture generator uses: every start tag with its attributes in order, values
 /// decoded, and the raw text of an element up to its closing tag.
+#[cfg(feature = "minijinja")]
 fn tokenize(html: &str) -> Value {
     let mut elements = Vec::new();
     let bytes = html.as_bytes();
@@ -1306,6 +1324,7 @@ fn tokenize(html: &str) -> Value {
 }
 
 /// The index of the `>` that closes a start tag, inside quoted values.
+#[cfg(feature = "minijinja")]
 fn find_tag_end(tag: &str) -> Option<usize> {
     let mut quote = None;
     for (index, c) in tag.char_indices() {
@@ -1319,6 +1338,7 @@ fn find_tag_end(tag: &str) -> Option<usize> {
     None
 }
 
+#[cfg(feature = "minijinja")]
 fn attribute_pairs(text: &str) -> Vec<Value> {
     // As the generator's regex: a name, then optionally `="..."` with any bytes but `"` inside.
     let mut pairs = Vec::new();
@@ -1344,6 +1364,7 @@ fn attribute_pairs(text: &str) -> Vec<Value> {
 }
 
 /// The entities Blade escapes, as PHP's `html_entity_decode` reads them back.
+#[cfg(feature = "minijinja")]
 fn decode(value: &str) -> String {
     value
         .replace("&quot;", "\"")

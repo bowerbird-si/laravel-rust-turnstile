@@ -20,7 +20,7 @@ It is tested against fixtures that the PHP package itself generates.
 
 ```toml
 [dependencies]
-laravel-rust-turnstile = "0.2"
+laravel-rust-turnstile = "0.3"
 ```
 
 ```rust
@@ -122,75 +122,39 @@ Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/larav
 
 ## Differences from PHP
 
-Each difference, one per diverged ability in [`parity.toml`](parity.toml), in the same order. What PHP does comes first.
+The following entries describe the Rust behavior for each diverged ability in [`parity.toml`](parity.toml).
 
-1. **No site key.** PHP renders the widget with an empty `data-sitekey`. Here `turnstile_widget()` is a
-   template error that names `TURNSTILE_SITE_KEY`.
-2. **No secret.** PHP throws a `TypeError` when the client is resolved without a secret. Here every token
-   fails with `missing-input-secret`, and no request is made.
-3. **The client's binding.** PHP binds `ClientInterface` as a scoped instance, a new one in each scope. Here
-   there is one `TurnstileClient` per application, the same for the application's life.
-4. **The client's secret.** PHP's `Client::__construct(string $secret)` ignores its argument and reads the
-   config. Here there is no such argument: the configured secret is sent.
-5. **Bad tokens.** PHP sends any string to Cloudflare, empty, with control characters or multibyte bytes
-   included. Here such a token fails locally, and no request is made.
-6. **Reading the reply.** PHP reads a 200 body for two keys: a pass needs `success` to be the boolean `true`,
-   whatever else the body says, and a repeated key takes its last value. Any other reply is a failure whose
-   codes are the body's `error-codes` as PHP casts them to an array, so a missing key or a body that is
-   not JSON gives none. Here a reply counts only when it is an HTTP 200 JSON object of at most 64 KiB,
-   with one boolean `success`, no key repeated at any depth, and an `error-codes` that is an array of
-   strings when it is present. Anything else is `internal-error`.
-7. **Redirects.** PHP follows up to five redirects, as a GET, and trusts the reply at the end. Here
-   redirects are not followed.
-8. **Retries.** PHP's `Http::retry(3, 100)` makes three attempts on any reply that fails, `400` and `500`
-   included, and on a connection error, with the HTTP client's default timeouts. A 201 is not retried.
-   Here there are at most `TURNSTILE_ATTEMPTS` attempts, one request each at most, within a connect, a
-   per-attempt and a total deadline, only after a transport failure or HTTP 408, 429 or 5xx, with one
-   idempotency key.
-9. **The response's shape.** PHP's `SiteverifyResponse` has a public constructor and public `success` and
-   `errorCodes` fields. Here a response is read from the wire, or made with `success()`, `failure()` or
-   `unclaimed_pass()`, and read through `is_success()` and `error_codes()`.
-10. **Empty token and the fake.** PHP's fresh `FakeClient` passes an empty token, and the fake can be
-    installed anywhere. Here an empty token is checked before the fake is asked, so it fails. And
-    `testing::fake()` installs only in the testing environment, `APP_ENV=testing`: a fake passes every
-    token, so a call left in a route would open the form to everyone.
-11. **Fake state.** PHP's `FakeClient::expired()` sets a flag that `pass()` and `fail()` leave on, so
-    `expired()->pass()` still reports expired. Here `pass()`, `fail()` and `expired()` each replace the
-    previous state.
-12. **A failure with no codes.** PHP's rule reports one failure per error code, so a failure with no codes
-    passes validation. Here a failure always rejects, with "An unexpected error occurred." when there is
-    no code.
-13. **Implicit rule.** PHP's rule is skipped for a missing or blank value unless `required` is also given.
-    Here the rule is implicit: a missing or blank token fails it.
-14. **Non-string values.** PHP passes the value to `siteverify(string)` as it is: `null` and arrays throw
-    a `TypeError`, scalars are cast, long strings are sent. Here each is a validation error, and no
-    request is made.
-15. **Several error codes.** PHP reports one message per code. The framework's rule reports one message,
-    so the first code's message is shown.
-16. **Language.** PHP takes the locale from the application, and published vendor translations replace a
-    message. Here `TURNSTILE_LOCALE` picks `en` or `ar`, any other value falls back to English, and a
-    `Messages` value on the rule or in the config replaces the texts.
-17. **The script tag.** PHP prints every attribute on its script tag, a second `src` or an event handler
-    included, prints an `onload` attribute as given, and the Blade view can be published and edited. Here
-    a fixed set of attributes is allowed, `src`, `async` and `defer` cannot be given, every value is
-    escaped, a load callback goes into the script's address as Cloudflare's own parameter, and the markup
-    comes from the crate.
-18. **The widget.** PHP prints every attribute on the widget `div`, event handlers and a second
-    `data-sitekey` included, and the Blade view can be published and edited. Here a fixed set of
-    attributes is allowed, callback names must be plain function names, `data-sitekey` comes from the
-    configuration, every value is escaped, and an application that wants other markup writes its own
-    template.
-19. **The widget's `id`.** PHP checks it with `/^[a-zA-Z_][a-zA-Z0-9_]*$/` (a final newline passes) and
-    leaves it off the `div`. Here there is no Livewire script to put it into, so `id` is an ordinary
-    escaped attribute; the pattern is enforced on JavaScript callback names instead.
-20. **Livewire.** With `wire:model`, PHP adds `wire:ignore`, generated callbacks and an inline Livewire
-    `<script>`. Here there is no Livewire, and no script is added.
-21. **The provider.** PHP's provider registers publishable views and translations, binds the client for
-    the length of a request, registers two Blade components, and Laravel finds it through Composer. It
-    merges no config file: the application's own `services.turnstile` holds the key and the secret. Here
-    the settings come from the environment, the application registers the provider itself, the provider
-    registers the template functions, and nothing is published: the markup is code, and a `Messages`
-    value replaces the texts.
+1. **No site key.** Rendering the widget requires `TURNSTILE_SITE_KEY`. A missing key raises a template error.
+2. **No secret.** Verification fails with `missing-input-secret` before making a request.
+3. **The client's binding.** Each application shares one `TurnstileClient` for its lifetime.
+4. **The client's secret.** The client sends the configured secret.
+5. **Invalid tokens.** Verification requires 1 to 2048 bytes of printable ASCII before sending a request.
+6. **Reading the reply.** Verification requires an HTTP 200 JSON object of at most 64 KiB, with a boolean
+   `success`, unique keys at every depth, and an array of strings for `error-codes` when present. An invalid
+   reply produces `internal-error`.
+7. **Redirects.** A redirect fails verification.
+8. **Retries.** Verification makes up to `TURNSTILE_ATTEMPTS` attempts, with connect, per-attempt and total
+   deadlines. It retries transport failures and HTTP 408, 429 and 5xx with one idempotency key.
+9. **The response's shape.** Parse a response from the wire or construct one with `success()`,
+   `failure()` or `unclaimed_pass()`. Read it through `is_success()` and `error_codes()`.
+10. **Empty token and the fake.** Empty tokens fail before reaching the fake. `testing::fake()` installs
+    only with `APP_ENV=testing`.
+11. **Fake state.** `pass()`, `fail()` and `expired()` each replace the previous state.
+12. **A failure with no codes.** Verification rejects with “An unexpected error occurred.”
+13. **Implicit rule.** A missing or blank token fails validation even when `required` is omitted.
+14. **Non-string values.** Invalid types and oversized strings fail validation before making a request.
+15. **Several error codes.** Validation shows the first code's message.
+16. **Language.** `TURNSTILE_LOCALE` selects `en` or `ar`, with English as the fallback. Set a
+    `Messages` value on the rule or in the config to supply your own text.
+17. **The script tag.** The crate renders Cloudflare's script tag with an attribute allowlist and escapes
+    every value. A load callback goes in the script URL as Cloudflare's `onload` parameter.
+18. **The widget.** The crate renders the configured site key. Widget attributes use an allowlist,
+    callback names must be plain identifiers, and every value is escaped. For custom markup, write a
+    template using `turnstile_site_key()`.
+19. **The widget's `id`.** The widget renders `id` as an ordinary escaped attribute.
+20. **Livewire.** The widget renders Cloudflare's markup without Livewire bindings or inline scripts.
+21. **The provider.** Register `TurnstileServiceProvider` to read the environment and register templates
+    for the enabled engines. Supply a `Messages` value to replace translations.
 
 ## Installation and configuration
 
@@ -199,7 +163,7 @@ The crate is on crates.io. Add it next to the framework:
 ```toml
 [dependencies]
 laravel-rust = "0.3"
-laravel-rust-turnstile = "0.2"
+laravel-rust-turnstile = "0.3"
 ```
 
 It needs `laravel-rust` 0.3. Set the two keys from the Cloudflare dashboard:
@@ -213,6 +177,21 @@ Register `TurnstileServiceProvider`, as the quick start does. Timeouts, retries,
 language and the boot checks are in [Configuration](docs/configuration.md); the full [guide](docs/index.md)
 covers the rule, the widget and testing.
 
+### Blade templates
+
+Enable the `oxblade` feature and register `oxblade_laravel::BladeServiceProvider` alongside
+`TurnstileServiceProvider`. In your Blade view, put the script in the page head and the widget inside
+the form.
+
+```blade
+<x-turnstile.scripts />
+
+<x-turnstile data-theme="dark" data-size="compact" data-action="contact" />
+```
+
+You can also load the script with `@turnstileScripts`. MiniJinja stays enabled by default.
+[The widget guide](docs/the-widget.md#blade-with-oxblade) shows the Cargo settings, helpers and nonce handling.
+
 ## Compatibility
 
 <!-- kit:compatibility -->
@@ -223,7 +202,7 @@ covers the rule, the widget and testing.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-146 tests · 146 PHP fixtures · 6 fuzz targets (counted by `kit readme`)
+151 tests · 146 PHP fixtures · 6 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

@@ -154,6 +154,7 @@ async fn the_rule_uses_the_forwarded_client_only_with_a_trusted_proxy_and_opt_in
     }
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn the_widget_can_write_its_token_into_a_field_of_the_application_s_own() {
     // The widget setting is Cloudflare's `response-field-name`.

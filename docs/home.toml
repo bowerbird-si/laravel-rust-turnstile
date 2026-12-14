@@ -4,7 +4,7 @@
 
 tagline = "Cloudflare Turnstile for Laravel for Rust."
 lead = "A port of ryangjchandler/laravel-cloudflare-turnstile. It renders Cloudflare's widget, checks the token with Cloudflare on the server, and fails the form when the token does not pass. A reply that cannot be read fails the form too."
-install = "cargo add laravel-rust-turnstile@0.2"
+install = "cargo add laravel-rust-turnstile@0.3"
 
 [[feature]]
 title = "PHP is the oracle"
@@ -25,6 +25,10 @@ text = "A rule can require the token's action, hostname and cdata, so a token ma
 [[feature]]
 title = "Markup from an allowlist"
 text = "The template functions take a fixed set of attributes, escape every value, and put a load callback into the script's address instead of an inline handler."
+
+[[feature]]
+title = "Blade and MiniJinja templates"
+text = "Render the Turnstile widget and script tag with MiniJinja helpers or enable `oxblade` for Blade components, helpers and a directive."
 
 [[feature]]
 title = "A fake for tests"

@@ -52,8 +52,7 @@ Checking the action stops a token made for one form (say, a login) from being us
 ## The rule is implicit
 
 A missing, blank or non-string token fails the rule whether or not `required` is given, and no request is
-made. In PHP the rule is skipped for a missing value unless `required` is also there; here, leaving out
-`required` does not let a form through without a token.
+made.
 
 Put `required` first when a missing token should get the framework's own "required" message:
 

@@ -1,8 +1,9 @@
 # The widget
 
-Three template functions render Cloudflare's script tag and the widget, in place of PHP's Blade components.
+Render Cloudflare's Turnstile script and widget with MiniJinja helpers or with the optional Oxblade integration.
 
-They are registered in the framework's MiniJinja engine, for `.html` views, by `TurnstileServiceProvider`.
+`TurnstileServiceProvider` registers the MiniJinja helpers by default for `.html` views. For Blade, see
+[Blade with Oxblade](#blade-with-oxblade).
 
 ## The script tag
 
@@ -52,8 +53,6 @@ tag itself, so a Content Security Policy that forbids inline event handlers does
 is read as JavaScript, so the name has to be a plain function name, matching `^[A-Za-z_][A-Za-z0-9_]*$`;
 anything else is a template error. Define the function in a script that comes before the tag: the tag is
 `async`, so it runs as soon as it has loaded.
-
-PHP prints an `onload` attribute instead, which names a function and calls nothing.
 
 ## The widget
 
@@ -158,17 +157,57 @@ Anything else is a template error:
 - the same attribute twice;
 - a name with uppercase letters or anything other than lowercase ASCII letters, digits, `-` and `_`.
 
-PHP prints every attribute it is given. The README's
-[differences from PHP](https://github.com/bowerbird-si/laravel-rust-turnstile#differences-from-php) list
-what changed.
-
 ## Other markup
 
-The markup cannot be published and edited as PHP's Blade views can. An application that wants other markup
-writes its own `<script>` and `<div class="cf-turnstile">` in its template, with `{{ turnstile_site_key() }}`
-for the key. The token still arrives in `cf-turnstile-response`, and the rule checks it the same way.
+For custom markup, write your own `<script>` and `<div class="cf-turnstile">` in the view. Use
+`{{ turnstile_site_key() }}` for the public key. The token still arrives in `cf-turnstile-response`, and the rule checks it the same way.
 
-## Livewire
+## Blade with Oxblade
 
-There is no Livewire support. PHP's `<x-turnstile wire:model="…" />` and the inline `<script>` that goes with
-it have no equivalent here.
+Enable `oxblade` for Blade views. If your application uses both engines, omit
+`default-features = false` to keep the MiniJinja helpers.
+
+```toml
+[dependencies]
+laravel-rust = "0.3"
+laravel-rust-turnstile = { version = "0.3", default-features = false, features = ["oxblade"] }
+oxblade-laravel = "0.6"
+```
+
+Register both providers.
+
+```rust
+use laravel::Application;
+use laravel_rust_turnstile::TurnstileServiceProvider;
+use oxblade_laravel::{BladeEngine, BladeServiceProvider};
+
+let _builder = Application::configure().with_providers(|providers| {
+    providers.add(TurnstileServiceProvider::new());
+    providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+});
+```
+
+In a `.blade.html` view, place `<x-turnstile.scripts />` in the head and
+`<x-turnstile data-theme="dark" data-size="compact" data-action="contact" />` inside the form.
+Use `@turnstileScripts` in the head if you prefer a directive.
+
+The Blade helpers accept an optional attribute map. Use HTML names as written, with hyphens.
+`true` emits a valueless attribute, and `false` and `None` omit it. The same rules apply to
+bound component attributes.
+
+```blade
+{{ turnstile_scripts({'onload': 'initWidget', 'crossorigin': true}) }}
+{{ turnstile_widget({'data-action': 'contact'}) }}
+{{ turnstile_site_key() }}
+```
+
+Each script entry point uses the active request's CSP nonce. Give a `nonce` to override it,
+or pass `None` to omit the nonce from the rendered tag.
+
+```blade
+<x-turnstile.scripts nonce="explicit" />
+{{ turnstile_scripts({'nonce': None}) }}
+```
+
+A standalone Oxblade engine can register the same extensions with
+[`laravel_rust_turnstile::blade::register`](../crates/laravel-rust-turnstile/src/blade.rs).

@@ -3,9 +3,9 @@
 //! verification, a validation rule, the widget markup and a test fake. Community package, not
 //! affiliated with Laravel.
 //!
-//! It covers what the PHP package does, and fails closed where that package does not: a reply
-//! that cannot be read is never a pass, the token field cannot be skipped by leaving out
-//! `required`, and a token is checked before anything is sent for it.
+//! The validation rule checks the token before sending it to Cloudflare and requires a
+//! well-formed verification reply. The `minijinja` feature registers template helpers by
+//! default. Enable `oxblade` to use the Blade helpers, components and directive.
 //!
 //! ```
 //! use laravel::Application;
@@ -28,6 +28,8 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+#[cfg(feature = "oxblade")]
+pub mod blade;
 pub mod testing;
 
 mod client;

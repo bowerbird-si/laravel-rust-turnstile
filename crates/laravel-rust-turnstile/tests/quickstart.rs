@@ -4,6 +4,7 @@
 //! the getting-started guide, and a local server where Cloudflare would be. The widget has to set
 //! the action the rule expects, so the two are checked against each other: a guide whose widget
 //! sets no action would fail every submission.
+#![cfg(feature = "minijinja")]
 #![allow(
     dead_code,
     reason = "the example is included as a module, and its main is never called"

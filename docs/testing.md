@@ -16,7 +16,7 @@ send to Cloudflare. PHP: `Turnstile::fake()`.
 The fake installs only in the testing environment, `APP_ENV=testing`. Any other name is refused, with an
 error that says so: `production`, which is the default when the variable is unset, and also `staging`,
 `local` or a misspelt name. A fake passes every token, so a call left in a route would open the form to
-everyone. PHP's fake can be installed anywhere.
+everyone.
 
 It has one state at a time. Each of these replaces the previous one:
 

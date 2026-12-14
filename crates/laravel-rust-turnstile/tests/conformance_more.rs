@@ -15,8 +15,10 @@ use serde_json::json;
 
 mod support;
 
+#[cfg(feature = "minijinja")]
+use support::render;
 use support::server::{Server, Step, pass};
-use support::{TEST_SECRET, TEST_SITE_KEY, case, group, render};
+use support::{TEST_SECRET, TEST_SITE_KEY, case, group};
 
 const FIELD: &str = "cf-turnstile-response";
 
@@ -320,6 +322,7 @@ async fn the_arabic_messages_name_their_codes() {
 
 // ------------------------------------------------------------------ views, the rest
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn the_view_details_match_php() {
     // view_scripts_data_attribute, view_widget_custom_attr
@@ -339,6 +342,7 @@ async fn the_view_details_match_php() {
     );
 }
 
+#[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn ids_that_php_rejects_render_here() {
     // view_widget_invalid_id_space, view_widget_invalid_id_hyphen,

@@ -6,6 +6,26 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
+### Added
+
+- The opt-in `oxblade` feature registers `<x-turnstile />`, `<x-turnstile.scripts />`,
+  `@turnstileScripts` and three Blade helpers with Oxblade 0.6.
+- Blade script rendering uses the active request's CSP nonce by default. Widget and script
+  attributes share the core builders' validation and escaping rules.
+- Standalone engines can use `laravel_rust_turnstile::blade::register`.
+
+### Changed
+
+- Updated the package kit to v0.3.21.
+
+### Upgrade from 0.2
+
+Bump `laravel-rust-turnstile` and any direct `laravel-rust-turnstile-core` dependency to `0.3`.
+MiniJinja remains the default. For Blade views, enable `oxblade` and register the two providers
+as shown in [the widget guide](docs/the-widget.md#blade-with-oxblade).
+
 ## [0.2.1] - 2026-12-12
 
 ### Fixed

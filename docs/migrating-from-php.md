@@ -31,6 +31,9 @@ This page lists each ryangjchandler/laravel-cloudflare-turnstile call and its Ru
 
 ## Views
 
+The [optional Oxblade integration](the-widget.md#blade-with-oxblade) provides
+`<x-turnstile />` and `<x-turnstile.scripts />`. The table shows the default MiniJinja equivalents.
+
 | PHP | Rust |
 | --- | --- |
 | `<x-turnstile.scripts />` | `{{ turnstile_scripts() }}` |

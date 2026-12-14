@@ -34,6 +34,11 @@ impl TurnstileServiceProvider {
 impl ServiceProvider for TurnstileServiceProvider {
     fn config(&self, config: &mut Config, env: &Env) {
         config.discover(env!("CARGO_CRATE_NAME"), env);
+
+        #[cfg(feature = "oxblade")]
+        oxblade_laravel::try_register_blade_extensions(config, |builder, config| {
+            crate::blade::register(builder, config.section::<TurnstileConfig>().site_key.as_ref())
+        });
     }
 
     fn register(&self, app: &mut Registrar) {

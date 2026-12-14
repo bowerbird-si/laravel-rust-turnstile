@@ -9,7 +9,7 @@ Add it from crates.io, next to the framework:
 ```toml
 [dependencies]
 laravel-rust = "0.3"
-laravel-rust-turnstile = "0.2"
+laravel-rust-turnstile = "0.3"
 ```
 
 `laravel-rust-turnstile` re-exports everything from `laravel-rust-turnstile-core`, so this is the only
@@ -44,6 +44,9 @@ The provider registers the `turnstile` config section, the client that talks to 
 functions, and keeps the token field out of the old input a failed form flashes back.
 
 ## Add the widget to a template
+
+This example uses the default MiniJinja feature. For Blade setup and examples, see
+[Blade with Oxblade](the-widget.md#blade-with-oxblade).
 
 In the page's `<head>`, load Cloudflare's script. Inside the form, render the widget with the action
 the rule below expects, and the framework's CSRF field:

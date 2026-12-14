@@ -1,0 +1,6 @@
+<x-turnstile data-theme="dark" data-size="compact" data-action="contact" />
+<x-turnstile.scripts />
+@turnstileScripts
+{{ turnstile_scripts() }}
+<x-turnstile.scripts nonce="explicit" />
+{{ turnstile_scripts({'nonce': None}) }}

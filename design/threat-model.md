@@ -146,7 +146,14 @@ fails locally with `invalid-input-response`.
   number is a value: `0` and `1` are printed, not read as `false` and `true`.
 - Every value is escaped. The widget's site key comes from the configuration.
 - No Livewire `<script>` is generated.
-- The Content Security Policy nonce is read when the template renders.
+- Both template engines read the Content Security Policy nonce from the active request when the
+  script tag renders. An explicit `nonce`, including a null value, suppresses the fallback.
+- The Blade helpers mark only completed core output as `Value::Html`. Components and the
+  directive write the same output through Oxblade's raw writer. Component bags can contain
+  text Oxblade has already escaped. The adapter reverses one layer of Oxblade's five escapes
+  before the core validates names and callback identifiers and escapes attribute values.
+  HTML-marked input passes through those same core checks and is never emitted directly.
+  The public site key helper returns plain text.
 
 ### What this package does not do
 
