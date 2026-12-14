@@ -142,6 +142,7 @@ fn scripts(attrs: impl IntoIterator<Item = Result<(String, Attribute)>>) -> Resu
             "nonce" => {
                 nonce_given = true;
                 if let Some(value) = value.text(&name)? {
+                    validate_csp_nonce(&value)?;
                     scripts = scripts.nonce(value);
                 }
             }
@@ -163,6 +164,7 @@ fn scripts(attrs: impl IntoIterator<Item = Result<(String, Attribute)>>) -> Resu
         && laravel::context::Context::current().is_some()
         && let Some(nonce) = laravel::view::csp_nonce()
     {
+        validate_csp_nonce(&nonce)?;
         scripts = scripts.nonce(nonce);
     }
     Ok(scripts.render())
@@ -184,7 +186,8 @@ fn helper_attributes<'a>(
         let attribute = match value.scalar() {
             Value::Null | Value::Bool(false) => Attribute::Omit,
             Value::Bool(true) => Attribute::Flag,
-            Value::Str(text) | Value::Html(text) => Attribute::Text(text.into_owned()),
+            Value::Str(text) => Attribute::Text(text.into_owned()),
+            Value::Html(text) => Attribute::Text(unescape_html_entities(&text)),
             Value::Int(number) => Attribute::Text(number.to_string()),
             Value::Float(number) => Attribute::Text(number.to_string()),
             _ => return Err(scalar_required(name)),
@@ -207,19 +210,15 @@ fn component_attribute(name: &str, value: &AttributeValue) -> Result<Attribute> 
         AttributeValue::Null | AttributeValue::Bool(false) => Attribute::Omit,
         AttributeValue::Bool(true) => Attribute::Flag,
         AttributeValue::Text(text) => {
-            // Oxblade's attribute bag contains pre-escaped text. Undo one layer of its
-            // escapes (ampersand last), then let the core validate and escape the value.
-            Attribute::Text(
-                text.replace("&quot;", "\"")
-                    .replace("&#039;", "'")
-                    .replace("&lt;", "<")
-                    .replace("&gt;", ">")
-                    .replace("&amp;", "&"),
-            )
+            // Oxblade stores pre-escaped text and preserved HTML in AttributeValue::Text.
+            // Decode one layer of Oxblade's five HTML entities in a single left-to-right pass
+            // so the core validates and escapes the logical value identically to the helpers.
+            Attribute::Text(unescape_html_entities(text))
         }
-        AttributeValue::Html(text)
-        | AttributeValue::Stringable(text)
-        | AttributeValue::Escapable { text, .. } => Attribute::Text(text.clone()),
+        AttributeValue::Html(text) => Attribute::Text(unescape_html_entities(text)),
+        AttributeValue::Stringable(text) | AttributeValue::Escapable { text, .. } => {
+            Attribute::Text(text.clone())
+        }
         AttributeValue::Integer(number) => Attribute::Text(number.to_string()),
         AttributeValue::Float(number) => Attribute::Text(number.to_string()),
         AttributeValue::Prepended(value) => return component_attribute(name, value),
@@ -233,4 +232,53 @@ fn scalar_required(name: &str) -> Error {
 
 fn render_error(error: impl fmt::Display) -> Error {
     Error::new(ErrorKind::Render, error.to_string(), None)
+}
+
+/// Validates a CSP Level 3 `nonce-source` `base64-value` (`1*(ALPHA/DIGIT/"+"/"/"/"-"/"_")*2("=")`).
+fn validate_csp_nonce(nonce: &str) -> Result<()> {
+    let trimmed = nonce.trim_end_matches('=');
+    let padding = nonce.len() - trimmed.len();
+    let valid = !trimmed.is_empty()
+        && padding <= 2
+        && trimmed
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'-' | b'_'));
+    if !valid {
+        return Err(render_error(
+            "CSP nonce must be a non-empty base64/base64url token (A-Z, a-z, 0-9, +, /, -, _, optional = or ==)",
+        ));
+    }
+    Ok(())
+}
+
+/// Reverses one layer of Oxblade's HTML escaping (`&`, `<`, `>`, `"`, `'`) in a single pass.
+fn unescape_html_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_owned();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(index) = rest.find('&') {
+        out.push_str(&rest[..index]);
+        let tail = &rest[index..];
+        let matched = [
+            ("&quot;", '"'),
+            ("&#039;", '\''),
+            ("&#39;", '\''),
+            ("&lt;", '<'),
+            ("&gt;", '>'),
+            ("&amp;", '&'),
+        ]
+        .into_iter()
+        .find(|(entity, _)| tail.starts_with(entity));
+        if let Some((entity, ch)) = matched {
+            out.push(ch);
+            rest = &tail[entity.len()..];
+        } else {
+            out.push('&');
+            rest = &tail[1..];
+        }
+    }
+    out.push_str(rest);
+    out
 }

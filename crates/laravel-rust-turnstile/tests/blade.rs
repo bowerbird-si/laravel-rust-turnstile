@@ -103,15 +103,77 @@ fn attribute_values_are_escaped_even_when_marked_as_html() -> Result<()> {
                 "{template}"
             );
         }
+    }
+
+    // Entity-containing values preserve identical browser-visible text across components and helpers.
+    let plain_entity = ValueMap::from([("payload".into(), Value::string("a &amp; b &quot;c&quot;"))]);
+    for template in [
+        r#"<x-turnstile :data-cdata="payload" />"#,
+        r#"<x-turnstile data-cdata="{{ payload }}" />"#,
+        "{{ turnstile_widget({'data-cdata': payload}) }}",
+    ] {
+        assert_eq!(
+            env.render_str(template, plain_entity.clone())?,
+            format!(
+                r#"<div data-sitekey="{SITE_KEY}" class="cf-turnstile" data-cdata="a &amp;amp; b &amp;quot;c&amp;quot;"></div>"#
+            ),
+            "{template}"
+        );
+    }
+
+    let html_entity = ValueMap::from([("payload".into(), Value::html("a &amp; b"))]);
+    for template in [
+        r#"<x-turnstile :data-cdata="payload" />"#,
+        r#"<x-turnstile data-cdata="{{ payload }}" />"#,
+        "{{ turnstile_widget({'data-cdata': payload}) }}",
+    ] {
+        assert_eq!(
+            env.render_str(template, html_entity.clone())?,
+            format!(r#"<div data-sitekey="{SITE_KEY}" class="cf-turnstile" data-cdata="a &amp; b"></div>"#),
+            "{template}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_csp_nonces_are_rejected_and_valid_base64_nonces_pass() -> Result<()> {
+    let env = engine()?;
+    for valid in ["from-request", "Abc123+/=", "xyz_99=="] {
+        let data = ValueMap::from([("nonce".into(), Value::string(valid))]);
         for template in [
-            r#"<x-turnstile.scripts :nonce="payload" />"#,
-            "{{ turnstile_scripts({'nonce': payload}) }}",
-            "@turnstileScripts({'nonce': payload})",
+            r#"<x-turnstile.scripts :nonce="nonce" />"#,
+            "{{ turnstile_scripts({'nonce': nonce}) }}",
+            "@turnstileScripts({'nonce': nonce})",
         ] {
             assert_eq!(
                 env.render_str(template, data.clone())?,
-                format!(r#"<script src="{SCRIPT_URL}" async defer nonce="{escaped}"></script>"#),
-                "{template}"
+                format!(r#"<script src="{SCRIPT_URL}" async defer nonce="{valid}"></script>"#),
+                "{template} ({valid})"
+            );
+        }
+    }
+    for invalid in [
+        "",
+        "=",
+        "abc===",
+        "has space",
+        r#"" onclick="run()"#,
+        "bad;nonce",
+        "non-ascii-é",
+    ] {
+        let data = ValueMap::from([("nonce".into(), Value::string(invalid))]);
+        for template in [
+            r#"<x-turnstile.scripts :nonce="nonce" />"#,
+            "{{ turnstile_scripts({'nonce': nonce}) }}",
+            "@turnstileScripts({'nonce': nonce})",
+        ] {
+            let Err(error) = env.render_str(template, data.clone()) else {
+                panic!("rendered invalid nonce {invalid:?} in {template}");
+            };
+            assert!(
+                error.to_string().contains("CSP nonce"),
+                "{template} ({invalid:?}): {error}"
             );
         }
     }
@@ -193,6 +255,10 @@ async fn provider_registers_blade_with_final_config_and_request_nonce() -> larav
                 router.get("/without-nonce", || async {
                     view("turnstile-test::turnstile", ())
                 });
+                router.get("/bad-request-nonce", || async {
+                    laravel::view::use_csp_nonce(r#"bad" nonce"#);
+                    view("turnstile-test::turnstile", ())
+                });
             });
         })
         .create();
@@ -209,5 +275,8 @@ async fn provider_registers_blade_with_final_config_and_request_nonce() -> larav
     let response = app.get("/without-nonce").await;
     response.assert_ok().assert_dont_see("from-request");
     assert_eq!(response.text().matches(SCRIPT_TAG).count(), 4);
+
+    let response = app.get("/bad-request-nonce").await;
+    assert_eq!(response.status(), 500);
     Ok(())
 }

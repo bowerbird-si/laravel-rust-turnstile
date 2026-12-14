@@ -42,7 +42,7 @@ id = "config.site-key"
 upstream = "config('services.turnstile.key') / TURNSTILE_SITE_KEY and absent default"
 status = "diverged"
 core = true
-reason = "With no site key configured, the widget renders an empty data-sitekey attribute. The port's turnstile_widget() is a template error that names TURNSTILE_SITE_KEY: an empty attribute would show a visitor a widget that cannot work."
+reason = "When no site key is configured, `turnstile_widget()` returns a template error naming `TURNSTILE_SITE_KEY` rather than rendering an empty `data-sitekey` attribute."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::the_site_key_is_read_from_the_environment",
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_widget_without_a_site_key_is_an_error",
@@ -55,7 +55,7 @@ id = "config.secret"
 upstream = "config('services.turnstile.secret') / TURNSTILE_SECRET_KEY and absent default"
 status = "diverged"
 core = true
-reason = "With no secret configured, resolving the client through the container throws a TypeError. The port fails closed locally with missing-input-secret and no network call."
+reason = "When no secret is configured, the client fails closed locally with `missing-input-secret` and makes no network call."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::without_a_secret_every_token_fails_without_a_request",
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::without_a_secret_the_dummy_token_is_still_available_and_nothing_is_sent",
@@ -101,7 +101,7 @@ id = "client.siteverify.request-format"
 upstream = "Client::siteverify() form POST with Accept: application/json"
 status = "diverged"
 core = true
-reason = "Any string is forwarded as the response field, including control characters and multibyte bytes, and an empty token is sent too. The port rejects those locally and sends no request."
+reason = "The port validates tokens locally (rejecting empty tokens, control characters, and invalid input) before sending any `siteverify` request."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::the_request_is_the_form_php_sends",
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::an_empty_or_special_token_needs_no_request",
@@ -160,7 +160,7 @@ id = "client.siteverify.malformed-body"
 upstream = "Client::siteverify() HTTP 200 malformed JSON, oversized body, or non-array error-codes"
 status = "diverged"
 core = true
-reason = "A 200 body is read for two keys. A pass needs success to be the boolean true, whatever else the body says, and a repeated key takes its last value. Any other reply is a failure whose codes are the body's error-codes as PHP casts them to an array: a string becomes a list of one, and a missing key or a body that is not JSON gives none. The port fails closed with internal-error unless the reply is an HTTP 200 JSON object of at most 64 KiB with one boolean success, no key repeated at any depth, and an array of string error-codes when the key is present. A failure may carry no codes."
+reason = "The port fails closed with `internal-error` unless the reply is an HTTP 200 JSON object of at most 64 KiB with one boolean `success`, no key repeated at any depth, and an array of string `error-codes` when the key is present. A failure may carry no codes."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_reply_that_is_not_read_fails_closed_after_one_request",
   "crates/laravel-rust-turnstile/tests/conformance.rs::raw_bodies_are_read_strictly",
@@ -177,7 +177,7 @@ id = "client.siteverify.fail-closed"
 upstream = "Client::siteverify() non-200 status, redirect, connection failure, or timeout"
 status = "diverged"
 core = true
-reason = "A non-200 reply and a transport failure give internal-error, as in PHP. Redirects are followed there, up to five hops and as a GET, and the reply at the end of the chain is trusted; the port never follows one."
+reason = "Non-200 replies, redirects, and transport failures all fail closed with `internal-error`; the port never follows HTTP redirects."
 tests = [
   "crates/laravel-rust-turnstile/tests/http_server.rs::a_truncated_connection_fails",
   "crates/laravel-rust-turnstile/tests/http_server.rs::a_stalled_body_ends_at_its_budget_not_when_the_server_does",
@@ -194,7 +194,7 @@ id = "client.siteverify.retry"
 upstream = "Client::siteverify() Http::retry(3, 100) retry and timeout policy"
 status = "diverged"
 core = true
-reason = "Http::retry(3, 100) makes three attempts on any reply that fails, 400 and 500 included, and on a connection error, with the HTTP client's default timeouts. A 201 is not retried. The port makes at most TURNSTILE_ATTEMPTS attempts, one request each, within connect, per-attempt and total deadlines, retries only transport failures and HTTP 408, 429 and 5xx, and shares one idempotency key, a UUID."
+reason = "The port makes at most `TURNSTILE_ATTEMPTS` attempts within connect, per-attempt, and total deadlines, retries only transport failures and HTTP 408, 429, and 5xx, and shares a single UUID idempotency key across retries."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::only_transient_failures_are_retried_with_one_idempotency_key",
   "crates/laravel-rust-turnstile/tests/conformance.rs::exhausted_attempts_fail_closed",
@@ -265,7 +265,7 @@ id = "testing.fake.default"
 upstream = "Turnstile::fake() / FakeClient default passing state"
 status = "diverged"
 core = true
-reason = "A fresh FakeClient passes an empty token too, and PHP's fake can be installed anywhere. The port's fake passes, but an empty token is checked before the fake is asked, so that one fails; and it installs only with APP_ENV=testing."
+reason = "The port's fake passes valid tokens by default, validates empty tokens locally before consulting the fake, and only installs when `APP_ENV=testing`."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_fresh_fake_passes_any_valid_token",
   "crates/laravel-rust-turnstile/tests/conformance.rs::the_fake_refuses_to_install_outside_the_testing_environment",
@@ -389,7 +389,7 @@ id = "rule.validate.invalid-types"
 upstream = "Rules\\Turnstile::validate() on null, array, scalar, or overlong input"
 status = "diverged"
 core = true
-reason = "The value goes to siteverify(string) as is: null and arrays throw a TypeError, scalars are cast, and long strings are forwarded. The port rejects them with a validation error and no network call."
+reason = "The port rejects null, array, non-string scalar, and overlong inputs locally with a validation error and makes no network call."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_token_that_is_not_a_string_fails_with_a_message",
   "crates/laravel-rust-turnstile/tests/conformance.rs::token_length_is_bounded",
@@ -463,7 +463,7 @@ id = "view.scripts.attributes"
 upstream = "<x-turnstile.scripts> passthrough attributes and CSP nonce"
 status = "diverged"
 core = false
-reason = "Every attribute is rendered on the script tag, a second src or an event handler included, an application can publish and edit the package's Blade view, and an onload attribute is printed as given. The port allows a fixed set, reserves src, async, defer, nonce and onload, escapes all values, renders from builders, and puts a load callback into the script's address as Cloudflare's own parameter."
+reason = "The port allows a fixed set of script attributes, reserves `src`, `async`, `defer`, `nonce`, and `onload`, validates CSP nonce syntax and callback names, escapes all values, renders from typed builders, and passes load callbacks via Cloudflare's `onload` query parameter."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::attributes_the_builders_refuse_are_template_errors",
   "crates/laravel-rust-turnstile/tests/conformance.rs::a_nonce_reaches_the_script_tag",
@@ -501,7 +501,7 @@ id = "view.widget.attributes"
 upstream = "<x-turnstile> custom passthrough attributes and view override"
 status = "diverged"
 core = false
-reason = "Every attribute is rendered on the div, event handlers and a second data-sitekey included, and an application can publish and edit the package's Blade view. The port allows a fixed set of attributes, keeps data-sitekey from the configuration, and renders its markup from builders; an application that wants other markup writes its own template."
+reason = "The port allows a fixed set of widget attributes, populates `data-sitekey` strictly from configuration, validates callback names, escapes all values, and renders markup from typed builders."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::attributes_the_builders_refuse_are_template_errors",
   "crates/laravel-rust-turnstile/tests/conformance.rs::values_are_escaped",
@@ -518,7 +518,7 @@ id = "view.widget.id-validation"
 upstream = "turnstile.blade.php ID validation /^[a-zA-Z_][a-zA-Z0-9_]*$/ and id stripping"
 status = "diverged"
 core = false
-reason = "The id prop is checked with /^[a-zA-Z_][a-zA-Z0-9_]*$/ (a final newline passes) and left off the div. The port has no Livewire script to put an id into, so it renders id as an escaped attribute and enforces the pattern on JavaScript callback names instead."
+reason = "The port renders `id` as an escaped attribute and enforces `^[A-Za-z_][A-Za-z0-9_]*$` strictly on JavaScript callback names."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::an_id_is_rendered_and_callbacks_are_checked",
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::ids_that_php_rejects_render_here",

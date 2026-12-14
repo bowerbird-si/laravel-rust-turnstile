@@ -202,7 +202,7 @@ You can also load the script with `@turnstileScripts`. MiniJinja stays enabled b
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-151 tests · 146 PHP fixtures · 6 fuzz targets (counted by `kit readme`)
+152 tests · 146 PHP fixtures · 6 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
