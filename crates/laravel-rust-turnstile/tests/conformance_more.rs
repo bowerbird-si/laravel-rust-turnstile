@@ -15,10 +15,10 @@ use serde_json::json;
 
 mod support;
 
-#[cfg(feature = "minijinja")]
-use support::render;
 use support::server::{Server, Step, pass};
-use support::{TEST_SECRET, TEST_SITE_KEY, case, group};
+use support::{TEST_SECRET, case, group};
+#[cfg(feature = "minijinja")]
+use support::{TEST_SITE_KEY, render};
 
 const FIELD: &str = "cf-turnstile-response";
 
