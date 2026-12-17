@@ -6,6 +6,38 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
+Requires `oxblade` 0.7 (was 0.6) and `laravel-rust` 0.4 (was 0.3).
+
+### Changed
+
+- **Breaking:** requires `oxblade` 0.7 (was 0.6) and `laravel-rust` 0.4 (was 0.3).
+
+### Migration from 0.3
+
+Update your dependencies in `Cargo.toml`.
+
+Before:
+
+```toml
+[dependencies]
+oxblade = "0.6"
+laravel-rust = "0.3"
+laravel-rust-turnstile = "0.3"
+```
+
+After:
+
+```toml
+[dependencies]
+oxblade = "0.7"
+laravel-rust = "0.4"
+laravel-rust-turnstile = "0.4"
+```
+
+If you use only `laravel-rust-turnstile-core`, update it to `"0.4"`. The core crate remains independent of Laravel.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
