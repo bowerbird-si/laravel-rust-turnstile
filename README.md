@@ -1,7 +1,7 @@
 # laravel-rust-turnstile
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-turnstile/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-turnstile/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/laravel-rust-turnstile?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/laravel-rust-turnstile) [![docs.rs](https://img.shields.io/docsrs/laravel-rust-turnstile?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/laravel-rust-turnstile) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20146%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-turnstile/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-turnstile/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/laravel-rust-turnstile?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/laravel-rust-turnstile) [![docs.rs](https://img.shields.io/docsrs/laravel-rust-turnstile?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/laravel-rust-turnstile) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20146%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
 <!-- /kit:badges -->
 
 Rust port of [`ryangjchandler/laravel-cloudflare-turnstile`](https://github.com/ryangjchandler/laravel-cloudflare-turnstile): Cloudflare Turnstile verification, validation rule, testing fakes and view helpers.
@@ -14,13 +14,13 @@ functions and a test fake, and re-exports the core, so an application depends on
 
 It is tested against fixtures that the PHP package itself generates.
 
-**Status:** alpha, the first release. It is on crates.io as `laravel-rust-turnstile`.
+**Status:** alpha. It is on crates.io as `laravel-rust-turnstile`.
 
 ## Quick start
 
 ```toml
 [dependencies]
-laravel-rust-turnstile = "0.4"
+laravel-rust-turnstile = "0.5"
 ```
 
 ```rust
@@ -162,11 +162,11 @@ The crate is on crates.io. Add it next to the framework:
 
 ```toml
 [dependencies]
-laravel-rust = "0.4"
-laravel-rust-turnstile = "0.4"
+laravel-rust = "0.5"
+laravel-rust-turnstile = "0.5"
 ```
 
-It needs `laravel-rust` 0.4. Set the two keys from the Cloudflare dashboard:
+It needs `laravel-rust` 0.5. Set the two keys from the Cloudflare dashboard:
 
 ```sh
 TURNSTILE_SITE_KEY=...
@@ -197,7 +197,7 @@ You can also load the script with `@turnstileScripts`. MiniJinja stays enabled b
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-turnstile` | `laravel-rust` 0.4 | 0.4.0 | 0.4.0 | 1.99 |
+| `laravel-rust-turnstile` | `laravel-rust` 0.5 | 0.5.0 | 0.5.0 | 1.99 |
 | `laravel-rust-turnstile-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
