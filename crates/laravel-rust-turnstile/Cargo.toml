@@ -31,7 +31,7 @@ laravel-rust = { version = "0.7", default-features = false }
 laravel-http = { package = "laravel-rust-http", version = "0.7", default-features = false }
 # The version is the workspace version: the two crates release together, and a published crate
 # needs a version requirement on its dependency.
-laravel-rust-turnstile-core = { version = "0.6.0", path = "../laravel-rust-turnstile-core" }
+laravel-rust-turnstile-core = { version = "0.7.0", path = "../laravel-rust-turnstile-core" }
 oxblade = { version = "0.9", optional = true }
 oxblade-laravel = { version = "0.9", optional = true }
 serde = { version = "1", features = ["derive"] }

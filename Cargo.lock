@@ -2221,7 +2221,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-turnstile"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "getrandom 0.3.4",
  "laravel-rust",
@@ -2240,7 +2240,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-turnstile-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
