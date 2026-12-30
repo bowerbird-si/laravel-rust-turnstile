@@ -337,7 +337,7 @@ async fn the_view_details_match_php() {
     .await
     .expect("widget");
     assert!(
-        html.ends_with(r#" data-size="compact" aria-label="Human check"></div>"#),
+        html.ends_with(r#" data-size="compact" aria-label="Human check" data-language="en"></div>"#),
         "{html}"
     );
 }
