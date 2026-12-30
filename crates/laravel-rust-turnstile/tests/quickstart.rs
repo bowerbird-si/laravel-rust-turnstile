@@ -79,7 +79,7 @@ async fn the_quick_start_page_has_the_widget_the_script_and_the_csrf_field() {
                 .assert_ok()
                 // The widget sets the action the rule expects.
                 .assert_see_html(
-                    r#"<div data-sitekey="1x00000000000000000000AA" class="cf-turnstile" data-action="contact"></div>"#,
+                    r#"<div data-sitekey="1x00000000000000000000AA" class="cf-turnstile" data-action="contact" data-language="en"></div>"#,
                 )
                 .assert_see_html(
                     r#"<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>"#,
