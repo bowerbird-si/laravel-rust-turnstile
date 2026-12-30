@@ -61,14 +61,6 @@ pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn version_is_set() {
-        assert_eq!(super::version(), env!("CARGO_PKG_VERSION"));
-    }
-}
-
 // https://developers.cloudflare.com/turnstile/reference/supported-languages/
 #[cfg(any(feature = "oxblade", feature = "minijinja"))]
 fn widget_language() -> Option<String> {
@@ -80,4 +72,12 @@ fn widget_language() -> Option<String> {
     let base = tag.split('-').next()?;
     "ar bg zh hr cs da nl en fa fi fr de el he hi hu id it ja tlh ko lt ms nb pl pt ro ru sr sk sl es sw sv tl th tr uk vi"
         .split_whitespace().find(|code| *code == base).map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn version_is_set() {
+        assert_eq!(super::version(), env!("CARGO_PKG_VERSION"));
+    }
 }

@@ -1286,7 +1286,8 @@ async fn the_fixture_elements_match_what_the_templates_render() {
     }
 
     let rendered = render(
-        &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)],
+        // With no supported application language the widget matches PHP exactly.
+        &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY), ("APP_LOCALE", "zz")],
         "{{ turnstile_widget() }}",
     )
     .await
