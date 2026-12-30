@@ -2,6 +2,14 @@
 
 The `TurnstileConfig` section reads the keys and the request settings from the environment, and checks them at boot.
 
+## Widget and message languages
+
+The widget uses the current [supported language](https://developers.cloudflare.com/turnstile/reference/supported-languages/).
+An explicit `data-language` wins. For unsupported languages, Cloudflare chooses the language.
+For validation, put the English message in Laravel’s language JSON file as the key.
+Without a translation, Arabic requests use the bundled Arabic text and other requests use English.
+Explicit messages and `TURNSTILE_LOCALE` take priority.
+
 ## Environment variables
 
 | Variable | Default | Meaning |
@@ -10,7 +18,7 @@ The `TurnstileConfig` section reads the keys and the request settings from the e
 | `TURNSTILE_SECRET_KEY` | unset | The secret key sent to Cloudflare. It has to be 1 to 256 bytes of printable ASCII, without spaces. |
 | `TURNSTILE_HOSTNAMES` | empty | Comma-separated hostnames the token must come from. Empty accepts any. Compared without regard to ASCII case. |
 | `TURNSTILE_SEND_REMOTE_IP` | `false` | Send the visitor's address to Cloudflare as `remoteip`. |
-| `TURNSTILE_LOCALE` | `en` | Language of the validation messages: `en` or `ar`. Any other value falls back to English. |
+| `TURNSTILE_LOCALE` | Request language | Language of the validation messages: `en` or `ar`. Any other value falls back to English. |
 | `TURNSTILE_TIMEOUT` | 5 seconds | How long one attempt may take. |
 | `TURNSTILE_CONNECT_TIMEOUT` | 3 seconds | How long connecting may take. |
 | `TURNSTILE_TOTAL_TIMEOUT` | 10 seconds | How long the attempts and waits of one verification may take in all. |

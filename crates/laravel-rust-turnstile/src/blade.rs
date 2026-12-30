@@ -117,9 +117,11 @@ fn widget(
     attrs: impl IntoIterator<Item = Result<(String, Attribute)>>,
 ) -> Result<String> {
     let key = key.ok_or_else(|| render_error("turnstile_widget needs a site key: set TURNSTILE_SITE_KEY"))?;
+    let mut has_language = false;
     let mut widget = html::Widget::new(key);
     for pair in attrs {
         let (name, value) = pair?;
+        has_language |= name.eq_ignore_ascii_case("data-language");
         if name == "class" {
             if let Some(value) = value.text(&name)? {
                 widget = widget.class(value);
@@ -131,6 +133,9 @@ fn widget(
                 Attribute::Text(value) => widget.attr(name, value).map_err(render_error)?,
             };
         }
+    }
+    if !has_language && let Some(language) = crate::widget_language() {
+        widget = widget.attr("data-language", language).map_err(render_error)?;
     }
     Ok(widget.render())
 }

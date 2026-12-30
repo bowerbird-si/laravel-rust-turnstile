@@ -9,7 +9,7 @@ Add it from crates.io, next to the framework:
 ```toml
 [dependencies]
 laravel-rust = "0.7"
-laravel-rust-turnstile = "0.6"
+laravel-rust-turnstile = "0.7"
 ```
 
 `laravel-rust-turnstile` re-exports everything from `laravel-rust-turnstile-core`, so this is the only

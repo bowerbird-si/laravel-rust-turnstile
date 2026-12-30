@@ -970,7 +970,7 @@ async fn a_mapping_of_attributes_takes_its_names_as_written() {
     assert_eq!(
         html,
         format!(
-            "<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\" data-theme=\"dark\" aria-label=\"Human check\" data-size=\"compact\"></div>"
+            "<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\" data-theme=\"dark\" aria-label=\"Human check\" data-size=\"compact\" data-language=\"en\"></div>"
         )
     );
     // The mapping alone, and as the positional argument.
@@ -982,7 +982,7 @@ async fn a_mapping_of_attributes_takes_its_names_as_written() {
             .await
             .expect("a mapping");
         assert!(
-            html.ends_with(r#" data-theme="dark"></div>"#),
+            html.ends_with(r#" data-theme="dark" data-language="en"></div>"#),
             "{template}: {html}"
         );
     }
@@ -1021,7 +1021,10 @@ async fn a_mapping_of_attributes_takes_its_names_as_written() {
     )
     .await
     .expect("the keyword `none` is dropped");
-    assert!(with_none.ends_with(r#" data-theme="dark"></div>"#), "{with_none}");
+    assert!(
+        with_none.ends_with(r#" data-theme="dark" data-language="en"></div>"#),
+        "{with_none}"
+    );
     // `attrs=none` on its own is no attribute either.
     let html = render(
         &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)],
@@ -1029,7 +1032,10 @@ async fn a_mapping_of_attributes_takes_its_names_as_written() {
     )
     .await
     .expect("no attributes");
-    assert!(html.ends_with(r#"class="cf-turnstile"></div>"#), "{html}");
+    assert!(
+        html.ends_with(r#"class="cf-turnstile" data-language="en"></div>"#),
+        "{html}"
+    );
 }
 
 #[cfg(feature = "minijinja")]
@@ -1045,7 +1051,7 @@ async fn a_number_is_a_value_not_a_flag() {
             .await
             .expect("numbers");
         assert!(
-            html.ends_with(r#" tabindex="0" data-size="1"></div>"#),
+            html.ends_with(r#" tabindex="0" data-size="1" data-language="en"></div>"#),
             "{template}: {html}"
         );
     }
@@ -1056,7 +1062,7 @@ async fn a_number_is_a_value_not_a_flag() {
     )
     .await
     .expect("booleans");
-    assert!(html.ends_with(r#" tabindex></div>"#), "{html}");
+    assert!(html.ends_with(r#" tabindex data-language="en"></div>"#), "{html}");
 }
 
 #[cfg(feature = "minijinja")]
@@ -1099,7 +1105,8 @@ async fn true_gives_an_attribute_with_no_value_and_false_leaves_it_out() {
         .expect("no value");
     assert!(html.ends_with(r#" crossorigin></script>"#), "{html}");
 
-    let widget = format!("<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\"></div>");
+    let widget =
+        format!("<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\" data-language=\"en\"></div>");
     for left_out in ["false", "none"] {
         let html = render(
             &[("TURNSTILE_SITE_KEY", TEST_SITE_KEY)],
@@ -1117,7 +1124,9 @@ async fn true_gives_an_attribute_with_no_value_and_false_leaves_it_out() {
     .expect("no value");
     assert_eq!(
         html,
-        format!("<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\" data-x></div>")
+        format!(
+            "<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\" data-x data-language=\"en\"></div>"
+        )
     );
 
     // What takes a value or a name takes no `true`.
@@ -1148,7 +1157,7 @@ async fn the_widget_matches_php_for_the_documented_options() {
     .expect("widget");
     assert_eq!(
         html,
-        format!("<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\"></div>")
+        format!("<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\" data-language=\"en\"></div>")
     );
 
     let html = render(
@@ -1160,7 +1169,7 @@ async fn the_widget_matches_php_for_the_documented_options() {
     assert_eq!(
         html,
         format!(
-            "<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile extra-class\" data-theme=\"dark\" data-tabindex=\"1\"></div>"
+            "<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile extra-class\" data-theme=\"dark\" data-tabindex=\"1\" data-language=\"en\"></div>"
         )
     );
 }
@@ -1228,7 +1237,10 @@ async fn an_id_is_rendered_and_callbacks_are_checked() {
     )
     .await
     .expect("id is an attribute");
-    assert!(html.ends_with(" id=\"my_widget\"></div>"), "{html}");
+    assert!(
+        html.ends_with(" id=\"my_widget\" data-language=\"en\"></div>"),
+        "{html}"
+    );
 
     for callback in ["invalid id", "invalid-id", "custom_id\n", "1abc", ""] {
         let error = render(
@@ -1372,4 +1384,38 @@ fn decode(value: &str) -> String {
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&amp;", "&")
+}
+
+#[cfg(feature = "minijinja")]
+#[tokio::test]
+async fn widget_language_follows_supported_languages_only() {
+    for (locale, expected) in [("fr_CA", Some("fr")), ("zh_TW", Some("zh-tw")), ("zz", None)] {
+        let vars = [("TURNSTILE_SITE_KEY", TEST_SITE_KEY), ("APP_LOCALE", locale)];
+        let html = render(&vars, "{{ turnstile_widget() }}").await.unwrap();
+        assert_eq!(html.contains("data-language="), expected.is_some());
+        if let Some(code) = expected {
+            assert!(html.contains(&format!("data-language=\"{code}\"")));
+        }
+        let html = render(&vars, r#"{{ turnstile_widget(data_language="auto") }}"#)
+            .await
+            .unwrap();
+        assert_eq!(html.matches("data-language=").count(), 1);
+        assert!(html.contains(r#"data-language="auto""#));
+    }
+}
+
+#[tokio::test]
+async fn validation_follows_application_language_unless_overridden() {
+    for (vars, expected) in [
+        (vec![("APP_LOCALE", "ar_EG")], Messages::ar()),
+        (
+            vec![("APP_LOCALE", "ar_EG"), ("TURNSTILE_LOCALE", "en")],
+            Messages::en(),
+        ),
+    ] {
+        assert_eq!(
+            messages(&vars, json!({}), false, true).await,
+            vec![expected.missing_input_response.to_string()]
+        );
+    }
 }

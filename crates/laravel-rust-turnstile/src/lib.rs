@@ -68,3 +68,16 @@ mod tests {
         assert_eq!(super::version(), env!("CARGO_PKG_VERSION"));
     }
 }
+
+// https://developers.cloudflare.com/turnstile/reference/supported-languages/
+#[cfg(any(feature = "oxblade", feature = "minijinja"))]
+fn widget_language() -> Option<String> {
+    laravel::context::Context::current()?;
+    let tag = laravel::lang::locale().to_ascii_lowercase().replace('_', "-");
+    if tag == "zh-tw" || tag == "zh-hant" || tag.starts_with("zh-hant-") {
+        return Some("zh-tw".into());
+    }
+    let base = tag.split('-').next()?;
+    "ar bg zh hr cs da nl en fa fi fr de el he hi hu id it ja tlh ko lt ms nb pl pt ro ru sr sk sl es sw sv tl th tr uk vi"
+        .split_whitespace().find(|code| *code == base).map(str::to_owned)
+}

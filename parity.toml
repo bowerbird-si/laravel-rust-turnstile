@@ -438,7 +438,7 @@ id = "translations.override"
 upstream = "Locale selection and published translation overrides"
 status = "diverged"
 core = false
-reason = "The locale comes from the application, and publishing the vendor translations replaces a message. The port reads TURNSTILE_LOCALE, falls back to English for any other value, and takes a Messages value on the rule and in the config."
+reason = "Laravel supplies the request language. Set `TURNSTILE_LOCALE` to pin the messages or supply custom messages on the rule or in the config."
 tests = [
   "crates/laravel-rust-turnstile/tests/conformance.rs::the_locale_selects_the_messages_and_they_can_be_replaced",
   "crates/laravel-rust-turnstile/tests/conformance_more.rs::the_arabic_messages_name_their_codes",

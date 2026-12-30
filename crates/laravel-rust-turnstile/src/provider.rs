@@ -34,6 +34,8 @@ impl TurnstileServiceProvider {
 impl ServiceProvider for TurnstileServiceProvider {
     fn config(&self, config: &mut Config, env: &Env) {
         config.discover(env!("CARGO_CRATE_NAME"), env);
+        config.section_mut::<TurnstileConfig>().follow_language =
+            env.get::<String>("TURNSTILE_LOCALE").is_none();
 
         #[cfg(feature = "oxblade")]
         oxblade_laravel::try_register_blade_extensions(config, |builder, config| {

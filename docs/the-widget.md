@@ -170,7 +170,7 @@ Enable `oxblade` for Blade views. If your application uses both engines, omit
 ```toml
 [dependencies]
 laravel-rust = "0.7"
-laravel-rust-turnstile = { version = "0.6", default-features = false, features = ["oxblade"] }
+laravel-rust-turnstile = { version = "0.7", default-features = false, features = ["oxblade"] }
 oxblade-laravel = "0.9"
 ```
 

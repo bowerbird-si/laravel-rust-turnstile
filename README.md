@@ -18,9 +18,15 @@ It is tested against fixtures that the PHP package itself generates.
 
 ## Quick start
 
+The widget uses the current [supported language](https://developers.cloudflare.com/turnstile/reference/supported-languages/).
+An explicit `data-language` wins. For unsupported languages, Cloudflare chooses the language.
+For validation, put the English message in Laravel’s language JSON file as the key.
+Without a translation, Arabic requests use the bundled Arabic text and other requests use English.
+Explicit messages and `TURNSTILE_LOCALE` take priority.
+
 ```toml
 [dependencies]
-laravel-rust-turnstile = "0.6"
+laravel-rust-turnstile = "0.7"
 ```
 
 ```rust
@@ -144,8 +150,7 @@ The following entries describe the Rust behavior for each diverged ability in [`
 13. **Implicit rule.** A missing or blank token fails validation even when `required` is omitted.
 14. **Non-string values.** Invalid types and oversized strings fail validation before making a request.
 15. **Several error codes.** Validation shows the first code's message.
-16. **Language.** `TURNSTILE_LOCALE` selects `en` or `ar`, with English as the fallback. Set a
-    `Messages` value on the rule or in the config to supply your own text.
+16. **Language.** Laravel supplies the request language. Set `TURNSTILE_LOCALE` to pin the messages or supply custom messages on the rule or in the config.
 17. **The script tag.** The crate renders Cloudflare's script tag with an attribute allowlist and escapes
     every value. A load callback goes in the script URL as Cloudflare's `onload` parameter.
 18. **The widget.** The crate renders the configured site key. Widget attributes use an allowlist,
@@ -163,7 +168,7 @@ The crate is on crates.io. Add it next to the framework:
 ```toml
 [dependencies]
 laravel-rust = "0.7"
-laravel-rust-turnstile = "0.6"
+laravel-rust-turnstile = "0.7"
 ```
 
 It needs `laravel-rust` 0.7. Set the two keys from the Cloudflare dashboard:

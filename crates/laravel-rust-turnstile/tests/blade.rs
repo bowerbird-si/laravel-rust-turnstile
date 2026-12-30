@@ -294,7 +294,7 @@ async fn provider_registers_blade_with_final_config_and_request_nonce() -> larav
     app.boot().await?;
     let response = app.get("/with-nonce").await;
     response.assert_ok().assert_see_html(&format!(
-        r#"<div data-sitekey="{SITE_KEY}" class="cf-turnstile" data-theme="dark" data-size="compact" data-action="contact"></div>"#
+        r#"<div data-sitekey="{SITE_KEY}" class="cf-turnstile" data-theme="dark" data-size="compact" data-action="contact" data-language="en"></div>"#
     ));
     let body = response.text();
     assert_eq!(body.matches(r#" nonce="from-request""#).count(), 3);

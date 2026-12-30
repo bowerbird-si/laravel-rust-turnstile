@@ -76,8 +76,10 @@ pub fn register(env: &mut Environment<'static>, site_key: Option<&SiteKey>) {
                     "turnstile_widget needs a site key: set TURNSTILE_SITE_KEY",
                 ));
             };
+            let mut has_language = false;
             let mut widget = html::Widget::new(site_key);
             for (name, value) in attributes(attrs, &kwargs)? {
+                has_language |= name.eq_ignore_ascii_case("data-language");
                 if name == "class" {
                     if let Some(classes) = text(&name, value)? {
                         widget = widget.class(classes);
@@ -85,6 +87,9 @@ pub fn register(env: &mut Environment<'static>, site_key: Option<&SiteKey>) {
                 } else {
                     widget = add(widget, name, value)?;
                 }
+            }
+            if !has_language && let Some(language) = crate::widget_language() {
+                widget = widget.attr("data-language", language).map_err(message)?;
             }
             Ok(Value::from_safe_string(widget.render()))
         },

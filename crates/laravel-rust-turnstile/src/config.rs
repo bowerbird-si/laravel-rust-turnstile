@@ -81,6 +81,7 @@ fn read_secret(env: &Env) -> Option<SecretKeySetting> {
 #[derive(Debug, Clone, Section)]
 #[non_exhaustive]
 pub struct TurnstileConfig {
+    pub(crate) follow_language: bool,
     /// The public site key: the widget's `data-sitekey` (`TURNSTILE_SITE_KEY`). PHP:
     /// `services.turnstile.key`.
     #[env("TURNSTILE_SITE_KEY")]
@@ -138,9 +139,33 @@ impl TurnstileConfig {
     /// the field `messages`.
     #[must_use]
     pub fn effective_messages(&self) -> Messages {
-        self.messages
-            .clone()
-            .unwrap_or_else(|| Messages::for_locale(self.locale))
+        if let Some(custom) = &self.messages {
+            return custom.clone();
+        }
+        if !self.follow_language
+            || self.locale != Locale::En
+            || laravel::context::Context::current().is_none()
+        {
+            return Messages::for_locale(self.locale);
+        }
+        let mut messages = Messages::for_locale(Locale::for_language(&laravel::lang::locale()));
+        let en = Messages::en();
+        for (target, key) in [
+            (&mut messages.missing_input_secret, en.missing_input_secret),
+            (&mut messages.invalid_input_secret, en.invalid_input_secret),
+            (&mut messages.missing_input_response, en.missing_input_response),
+            (&mut messages.invalid_input_response, en.invalid_input_response),
+            (&mut messages.bad_request, en.bad_request),
+            (&mut messages.timeout_or_duplicate, en.timeout_or_duplicate),
+            (&mut messages.internal_error, en.internal_error),
+            (&mut messages.unexpected, en.unexpected),
+        ] {
+            let text = laravel::lang::get!(key.as_ref());
+            if text != key {
+                *target = text.into();
+            }
+        }
+        messages
     }
 
     /// The hostnames a token has to come from, as [`Expectations`] wants them.

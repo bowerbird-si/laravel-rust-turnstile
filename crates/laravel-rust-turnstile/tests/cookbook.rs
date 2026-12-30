@@ -167,7 +167,7 @@ async fn the_widget_can_write_its_token_into_a_field_of_the_application_s_own() 
     assert_eq!(
         html,
         format!(
-            "<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\" data-response-field-name=\"captcha\"></div>"
+            "<div data-sitekey=\"{TEST_SITE_KEY}\" class=\"cf-turnstile\" data-response-field-name=\"captcha\" data-language=\"en\"></div>"
         )
     );
     // The rule works on that field, and the application keeps it out of the old input:
